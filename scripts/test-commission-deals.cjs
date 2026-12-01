@@ -204,6 +204,7 @@ async function main() {
       if (id === '@/lib/commissions') return { runCommissionCheck: at => { calls.push(['commission', at]); if (fail) { fail = false; throw Error('fixture commission failure'); } } };
       if (id === '@/lib/work-report-sync') return { runDailyWorkReportTodos: () => calls.push('reports') };
       if (id === '@/lib/work-report-policy') return { workReportTodoSchedule: () => ({ due: true, date: '2026-12-01' }) };
+      if (id === '@/lib/line-push') return { runLineTick: async () => {} }; // 合并 LINE 提醒后的同一定时任务依赖；LINE 有独立测试 test-line.cjs
       throw Error('Unexpected worker dependency: ' + id);
     }, Date, Map, Set, console: { error() {} }, setInterval: (fn, ms) => { const t = { fn, ms, unref() {} }; timers.push(t); return t; } });
     vm.runInContext(compile(fs.readFileSync(path.join(root, 'src/lib/order-reminders.ts'), 'utf8')), context);
