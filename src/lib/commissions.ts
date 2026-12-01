@@ -18,6 +18,11 @@ type OriginalCommission = {
   rate_units: number; received_cents: number; commission_cents: number; assigned?: number;
 };
 
+/** 成交检查与员工预计返佣共用负责人分隔、空白和大小写规则。 */
+export function commissionOwnerNames(value: string | null): string[] {
+  return (value ?? "").split(/[\/、,，]/).map(n => n.trim().toLowerCase()).filter(Boolean);
+}
+
 /** SQLite 无后缀时间也是 UTC；不能依赖服务器所在时区。 */
 function utcMillis(value: string): number {
   const normalized = value.replace(" ", "T");
@@ -132,7 +137,7 @@ export function runCommissionCheck(now = Date.now(), actor = "系统"): { commis
       if (!deal.ownerKnown) reasons.push("成交后订单负责人可能被修改过，请确认返佣对象");
       if (deal.mismatch) reasons.push("收款币种和订单不同");
       if (rate === null) reasons.push("业务线和子服务都还没设比例");
-      const owners = deal.owner.split(/[\/、,，]/).map(n => n.trim()).filter(Boolean);
+      const owners = commissionOwnerNames(deal.owner);
       let employee: Employee | undefined;
       if (!owners.length) reasons.push("负责人为空");
       else if (owners.length > 1) reasons.push("负责人写了不止一个人");
