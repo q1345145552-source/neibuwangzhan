@@ -7,6 +7,7 @@ import { ensureAccessSchema } from "./access-schema";
 import { ensureWorkflowSchema } from "./workflow-schema";
 import { ensureCustomerKitSchema } from "./customer-kit-schema";
 import { ensureAgentSchema } from "./agent-schema";
+import { ensureLineSchema } from "./line";
 import { ensureShopeeAftercareSchema } from "./shopee-aftercare-schema";
 import { ensureBossSubmissionSchema } from "./boss-submissions";
 import { ensureTodoSourceSchema } from "./todo-source-schema";
@@ -41,6 +42,7 @@ export function getDb(): Database.Database {
       ensureWorkflowSchema(database);
       ensureCustomerKitSchema(database);
       ensureAgentSchema(database);
+      ensureLineSchema(database);
       if (commercePilotEnabled()) ensureCommerceSchema(database);
     } catch (error) {
       database.close();

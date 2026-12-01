@@ -65,21 +65,21 @@ export interface MissPerson { name: string; no_attendance: boolean; no_report: b
 export interface CompletedTodo { id: number; content: string; assignee: string; created_by: string; completed_at: string; href: string }
 export interface ReportToClear { id: number; revision: string; employee_name: string; report_date: string; summary: string; ai_label: string; old: boolean }
 
-export function bossToday(db: Database.Database, viewer: string, today: string) {
-  const workdays = recentWorkdays(db, today, 6);
-  const lastWorkday = workdays[0] ?? addDays(today, -1);
+/** 名字列表：步骤经办人可能写成 "A/B"、"A，B" */
+export function splitNames(raw: string): string[] {
+  return raw.split(/[,，、/]/).map(x => x.trim()).filter(Boolean);
+}
 
-  // 1. 等你拍板：沿用监督看板的审批类数据，只取必须老板决定的几类。
-  const pending = bossPendingSubmissions(db);
-  const decisionCats = new Set(["leave", "attendance", "problem", "notice", "meeting"]);
-  const decisions: BossPendingItem[] = pending.items.filter(item => decisionCats.has(item.category));
-
-  // 2. 卡住的订单：每单取第一个未完成步骤；最近动静 = 订单更新、步骤开始/完成、步骤备注中最晚的一个。
+/**
+ * 每个进行中/待处理订单的“当前这一步”和闲置天数（老板今日、LINE 员工早报共用）。
+ * 当前这一步 = 第一个未完成的步骤；闲置 = 距订单更新、步骤开始/完成、步骤备注中最晚一次动静的天数。
+ * 没有未完成步骤：要么全部办完了还没结单（待结单，由最后一步的经办人去结单），要么这个订单压根没生成步骤。
+ */
+export function currentOrderSteps(db: Database.Database): StuckOrder[] {
   const activeNames = new Set((db.prepare(`SELECT name FROM employees WHERE status IN ${ACTIVE} AND name<>''`).all() as { name: string }[]).map(r => r.name.trim().toLowerCase()));
   const orderRows = db.prepare(`
     SELECT o.id order_id, COALESCE(o.customer_name,'') customer_name, COALESCE(bt.name,'') business,
       s.step_name, s.status step_status,
-      -- 没有未完成步骤时（待结单），由最后一步的经办人去结单
       COALESCE(s.assignee, (SELECT l.assignee FROM order_steps l WHERE l.order_id=o.id ORDER BY l.step_order DESC LIMIT 1), '') step_assignee,
       COALESCE(o.responsible_person,'') responsible,
       (SELECT COUNT(*) FROM order_steps c WHERE c.order_id=o.id) step_count,
@@ -96,17 +96,31 @@ export function bossToday(db: Database.Database, viewer: string, today: string) 
       order_id: string; customer_name: string; business: string; step_name: string | null; step_status: string | null;
       step_assignee: string; responsible: string; step_count: number; idle: number;
     }[];
-  const stuckOrders: StuckOrder[] = orderRows.map(r => {
+  return orderRows.map(r => {
     const assignee = (r.step_assignee || r.responsible).trim();
-    const names = assignee.split(/[,，、/]/).map(s => s.trim()).filter(Boolean);
-    // 没有未完成步骤：要么全部办完了还没结单，要么这个订单压根没生成步骤
-    const stepName = r.step_name ?? (r.step_count ? "步骤都办完了，订单还没结单" : "这个订单没有办理步骤");
-    const stepStatus = r.step_status ?? (r.step_count ? "待结单" : "无步骤");
+    const names = splitNames(assignee);
     return {
-      order_id: r.order_id, customer_name: r.customer_name, business: r.business, step_name: stepName, step_status: stepStatus,
-      assignee: assignee || "未分配", assignee_left: names.length === 0 || names.every(n => !activeNames.has(n.toLowerCase())), idle_days: Math.floor(r.idle), href: `/orders/${encodeURIComponent(r.order_id)}`,
+      order_id: r.order_id, customer_name: r.customer_name, business: r.business,
+      step_name: r.step_name ?? (r.step_count ? "步骤都办完了，订单还没结单" : "这个订单没有办理步骤"),
+      step_status: r.step_status ?? (r.step_count ? "待结单" : "无步骤"),
+      assignee: assignee || "未分配", assignee_left: names.length === 0 || names.every(n => !activeNames.has(n.toLowerCase())),
+      idle_days: Math.floor(r.idle), href: `/orders/${encodeURIComponent(r.order_id)}`,
     };
-  }).filter(o => o.step_status === "阻塞" || o.idle_days >= (o.step_status === "待结单" ? DONE_NOT_CLOSED_DAYS : STUCK_DAYS))
+  });
+}
+
+export function bossToday(db: Database.Database, viewer: string, today: string) {
+  const workdays = recentWorkdays(db, today, 6);
+  const lastWorkday = workdays[0] ?? addDays(today, -1);
+
+  // 1. 等你拍板：沿用监督看板的审批类数据，只取必须老板决定的几类。
+  const pending = bossPendingSubmissions(db);
+  const decisionCats = new Set(["leave", "attendance", "problem", "notice", "meeting"]);
+  const decisions: BossPendingItem[] = pending.items.filter(item => decisionCats.has(item.category));
+
+  // 2. 卡住的订单：见 currentOrderSteps
+  const stuckOrders: StuckOrder[] = currentOrderSteps(db)
+    .filter(o => o.step_status === "阻塞" || o.idle_days >= (o.step_status === "待结单" ? DONE_NOT_CLOSED_DAYS : STUCK_DAYS))
     .sort((a, b) => Number(b.step_status === "阻塞") - Number(a.step_status === "阻塞") || Number(b.assignee_left) - Number(a.assignee_left) || b.idle_days - a.idle_days);
 
   const stuckIssues: StuckIssue[] = (db.prepare(`SELECT id, COALESCE(ticket_number,'') ticket_number, COALESCE(NULLIF(description_zh,''),description,'') description,

@@ -91,6 +91,7 @@ function check(name, fn) {
         if (id === '@/lib/time') return { bangkokToday: () => '2026-10-19' };
         if (id === '@/lib/step-overdue') return { currentStepTimings: () => [] };
         if (id === '@/lib/work-report-policy') return { workReportTodoSchedule };
+        if (id === '@/lib/line-push') return { runLineTick: async () => {} }; // LINE 推送有独立测试 test-line.cjs
         if (id === '@/lib/work-report-sync') return { runDailyWorkReportTodos: (_, now) => { calls.push(now); if (fail) { fail = false; throw Error('fixture retry'); } } };
         throw Error('Unexpected scheduler dependency: ' + id);
       }, Date, Map, Set, console: { error() {} }, setInterval: (fn, ms) => { const timer = { fn, ms, unref() {} }; timers.push(timer); return timer; } });

@@ -4,6 +4,7 @@ import { bangkokToday } from "@/lib/time";
 import { currentStepTimings } from "@/lib/step-overdue";
 import { runDailyWorkReportTodos } from "@/lib/work-report-sync";
 import { workReportTodoSchedule } from "@/lib/work-report-policy";
+import { runLineTick } from "@/lib/line-push";
 
 /**
  * 订单提醒（2026-10-16 老板定）：
@@ -89,7 +90,7 @@ export function runStepOverdueReminders(db: Database.Database, now = new Date())
   return sent;
 }
 
-type ReminderState = { timer?: ReturnType<typeof setInterval>; running?: boolean; ticking?: boolean; lastOrderAt?: number; lastReportDate?: string };
+type ReminderState = { timer?: ReturnType<typeof setInterval>; running?: boolean; ticking?: boolean; lastOrderAt?: number; lastReportDate?: string; lineRunning?: boolean };
 function state(): ReminderState {
   const g = globalThis as typeof globalThis & { __xtOrderReminders?: ReminderState };
   return (g.__xtOrderReminders ??= {});
@@ -119,6 +120,13 @@ export function runReminderTick(now = Date.now()): void {
     if (s.lastOrderAt === undefined || now - s.lastOrderAt >= 3_600_000) {
       runOrderReminders();
       s.lastOrderAt = now;
+    }
+    // LINE 推送（2026-11）：异步发送，失败只记日志，不影响其他提醒；上一轮没发完就跳过这一轮。
+    if (!s.lineRunning) {
+      s.lineRunning = true;
+      void runLineTick(getDb(), now)
+        .catch(error => console.error("[line] 推送检查失败，下一分钟重试:", error))
+        .finally(() => { s.lineRunning = false; });
     }
     const schedule = workReportTodoSchedule(now);
     if (schedule.due && s.lastReportDate !== schedule.date) {
