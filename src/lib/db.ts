@@ -9,6 +9,7 @@ import { ensureCustomerKitSchema } from "./customer-kit-schema";
 import { ensureAgentSchema } from "./agent-schema";
 import { ensureCommissionSettingsSchema } from "./commission-settings-schema";
 import { ensureCommissionSchema } from "./commission-schema";
+import { ensureCommissionAdjustmentSchema } from "./commission-adjustment-schema";
 import { ensureShopeeAftercareSchema } from "./shopee-aftercare-schema";
 import { ensureBossSubmissionSchema } from "./boss-submissions";
 import { ensureTodoSourceSchema } from "./todo-source-schema";
@@ -45,6 +46,7 @@ export function getDb(): Database.Database {
       ensureAgentSchema(database);
       ensureCommissionSettingsSchema(database);
       ensureCommissionSchema(database);
+      ensureCommissionAdjustmentSchema(database);
       if (commercePilotEnabled()) ensureCommerceSchema(database);
     } catch (error) {
       database.close();

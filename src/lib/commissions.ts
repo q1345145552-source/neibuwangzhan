@@ -12,6 +12,10 @@ type Order = {
 type Receipt = { id: number; amount: number; currency: string; verify_at: string };
 type Employee = { id: number; name: string; role: string; status: string; enabled: number | null };
 type Deal = { at: number | null; eventAt: number; cents: number; currency: string; owner: string; ownerKnown: boolean; mismatch: boolean; beforeStart?: boolean };
+type OriginalCommission = {
+  id: number; order_id: string; employee_id: number; employee_name: string; currency: string;
+  rate_units: number; received_cents: number; commission_cents: number;
+};
 
 /** SQLite 无后缀时间也是 UTC；不能依赖服务器所在时区。 */
 function utcMillis(value: string): number {
@@ -55,17 +59,23 @@ export function runCommissionCheck(now = Date.now(), actor = "系统"): { commis
       return snapshot?.responsible_person;
     }
 
-    function internalDeal(order: Order): Deal | null {
-      const total = parseCommissionUnits(order.total_amount, 2, Number.MAX_SAFE_INTEGER);
-      if (total === undefined || total <= 0) return null;
+    function internalReceipts(orderId: string) {
       const receipts = (db.prepare(`SELECT id, amount, currency, verify_at FROM finances
-        WHERE order_id = ? AND type = 'income' AND status = 'paid' ORDER BY julianday(verify_at), id`).all(order.id) as Receipt[])
+        WHERE order_id = ? AND type = 'income' AND status = 'paid' ORDER BY julianday(verify_at), id`).all(orderId) as Receipt[])
         .map(r => ({ ...r, at: utcMillis(r.verify_at), cents: parseCommissionUnits(r.amount, 2, Number.MAX_SAFE_INTEGER) }));
       // 损坏的历史时间/金额不猜测，留下日志，修复源数据后下一轮可重新判断。
       if (receipts.some(r => !Number.isFinite(r.at) || r.cents === undefined)) {
-        console.error(`[commissions] 订单 ${order.id} 的已到账收入时间或金额无效，未生成返佣`);
+        console.error(`[commissions] 订单 ${orderId} 的已到账收入时间或金额无效，跳过本次返佣计算`);
         return null;
       }
+      return receipts;
+    }
+
+    function internalDeal(order: Order): Deal | null {
+      const total = parseCommissionUnits(order.total_amount, 2, Number.MAX_SAFE_INTEGER);
+      if (total === undefined || total <= 0) return null;
+      const receipts = internalReceipts(order.id);
+      if (!receipts) return null;
       let received = BigInt(0);
       let completing: (typeof receipts)[number] | undefined;
       const mismatches = receipts.filter(r => r.at <= now && r.currency !== order.currency);
@@ -152,6 +162,58 @@ export function runCommissionCheck(now = Date.now(), actor = "系统"): { commis
       if ((db.prepare("SELECT total_changes() AS n").get() as { n: number }).n === before) throw new Error("返佣操作记录保存失败");
       if (status === "返佣") result.commissions++;
       else result.pending++;
+    }
+
+    // 同一立即事务里重新核对已入账的原始返佣；待处理、不返佣和未成交单不参与。
+    const originals = db.prepare("SELECT * FROM commission_records WHERE status = '返佣' ORDER BY id").all() as OriginalCommission[];
+    const adjustment = db.prepare(`INSERT INTO commission_adjustments(original_commission_id, sequence, order_id,
+      employee_id, employee_name, currency, rate_units, received_cents, commission_cents, record_type, month, created_at)
+      VALUES (@originalId, @sequence, @orderId, @employeeId, @employeeName, @currency, @rate,
+        @received, @amount, @type, @month, @createdAt)`);
+    for (const original of originals) {
+      const order = db.prepare("SELECT id, status, total_amount, source_system FROM orders WHERE id = ?")
+        .get(original.order_id) as { id: string; status: string; total_amount: number; source_system: string | null } | undefined;
+      let received: number;
+      // 删除订单等同作废；按原记录单号扣回，推单改号会同步更新原记录单号。
+      if (!order || order.status === "客户取消") received = 0;
+      else if (order.source_system === "storefront") {
+        const source = sourceOrderOf(db, order.id);
+        const bill = source ? db.prepare("SELECT net_cents, currency, financial_json FROM sync_orders WHERE source_order_no = ?")
+          .get(source) as { net_cents: number; currency: string; financial_json: string } | undefined : undefined;
+        if (!bill) continue;
+        let financial: { billingStatus?: string } | null;
+        try { financial = JSON.parse(bill.financial_json); } catch { continue; }
+        if (financial?.billingStatus !== "paid") received = 0;
+        else {
+          // 损坏金额或改成异币种的账单不猜汇率，修复源数据后再检查。
+          if (bill.currency !== original.currency || !Number.isSafeInteger(bill.net_cents) || bill.net_cents < 0) continue;
+          received = bill.net_cents;
+        }
+      } else if (!order.source_system) {
+        const total = parseCommissionUnits(order.total_amount, 2, Number.MAX_SAFE_INTEGER);
+        const receipts = internalReceipts(order.id);
+        if (total === undefined || !receipts) continue;
+        const sum = receipts.filter(r => r.at <= now && r.currency === original.currency)
+          .reduce((sum, r) => sum + BigInt(r.cents!), BigInt(0));
+        received = sum >= BigInt(total) ? total : Number(sum);
+      } else continue;
+
+      // 目标合计先舍入到分，再与已有合计相减；补回最多恢复成交时的返佣。
+      const target = commissionCents(Math.min(received, original.received_cents), original.rate_units);
+      const ledger = db.prepare(`SELECT COALESCE(SUM(commission_cents), 0) AS amount, COUNT(*) AS count
+        FROM commission_adjustments WHERE original_commission_id = ?`).get(original.id) as { amount: number; count: number };
+      const amount = target - original.commission_cents - ledger.amount;
+      if (amount === 0) continue;
+      const entry = {
+        originalId: original.id, sequence: ledger.count + 1, orderId: original.order_id,
+        employeeId: original.employee_id, employeeName: original.employee_name,
+        currency: original.currency, rate: original.rate_units, received, amount,
+        type: amount < 0 ? "扣回" : "补回", month: toThaiDate(checkedAt).slice(0, 7), createdAt: checkedAt,
+      };
+      adjustment.run(entry);
+      const before = (db.prepare("SELECT total_changes() AS n").get() as { n: number }).n;
+      logOperation(actor, `自动${entry.type}返佣`, "commission", original.order_id, "检查到实收变化", "", JSON.stringify(entry), "返佣变动");
+      if ((db.prepare("SELECT total_changes() AS n").get() as { n: number }).n === before) throw new Error("返佣操作记录保存失败");
     }
     return result;
   }).immediate();
