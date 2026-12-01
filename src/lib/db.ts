@@ -10,6 +10,8 @@ import { ensureAgentSchema } from "./agent-schema";
 import { ensureCommissionSettingsSchema } from "./commission-settings-schema";
 import { ensureCommissionSchema } from "./commission-schema";
 import { ensureCommissionAdjustmentSchema } from "./commission-adjustment-schema";
+import { ensureCommissionOverviewSchema } from "./commission-overview-schema";
+import { ensureCommissionReceiptReviewSchema } from "./commission-receipt-review-schema";
 import { ensureShopeeAftercareSchema } from "./shopee-aftercare-schema";
 import { ensureBossSubmissionSchema } from "./boss-submissions";
 import { ensureTodoSourceSchema } from "./todo-source-schema";
@@ -47,6 +49,8 @@ export function getDb(): Database.Database {
       ensureCommissionSettingsSchema(database);
       ensureCommissionSchema(database);
       ensureCommissionAdjustmentSchema(database);
+      ensureCommissionOverviewSchema(database);
+      ensureCommissionReceiptReviewSchema(database);
       if (commercePilotEnabled()) ensureCommerceSchema(database);
     } catch (error) {
       database.close();

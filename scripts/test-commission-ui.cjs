@@ -72,7 +72,9 @@ async function main() {
     }
     reload(); assert.equal(rateValue('公司注册'), '5');
     console.log('UI PASS 04/05/06: refreshed 5/2.55/0/blank, exact statuses and invalid input messages.');
-    // 第02轮：真实页面按钮 -> 管理员路由 -> 隔离库，包含统计、重复检查和失败重试。
+    // 第04轮按钮移到总览；继续验证第02轮的真实成交检查、重复检查和失败重试。
+    assert(!evaluate("Array.from(document.querySelectorAll('main button')).some(b=>b.textContent==='立即检查成交')"));
+    browser('goto', ['--url', origin + '/internal/commissions']); browser('wait', ['--text', '每月汇总']); snapshot();
     const paidAt = new Date(Date.now() - 1000).toISOString();
     for (const [id, owner] of [['UI-DEAL', '返佣员工'], ['UI-PENDING', '']]) {
       h.db.prepare("INSERT INTO orders(id,customer_name,business_type_id,responsible_person,total_amount,currency,status) VALUES (?,'界面隔离客户',1,?,10000,'CNY','进行中')").run(id, owner);
@@ -82,7 +84,7 @@ async function main() {
     const originalData = originals();
     for (let attempt = 0; attempt < 3; attempt++) {
       click('立即检查成交');
-      browser('wait', ['--text', attempt ? '本次新记了 0 笔返佣，0 笔待处理' : '本次新记了 1 笔返佣，1 笔待处理']);
+      browser('wait', ['--text', attempt ? '检查完成：新记 0 笔返佣，0 笔待处理' : '检查完成：新记 1 笔返佣，1 笔待处理']);
       snapshot(); assert.deepEqual(originals(), originalData);
     }
     const earned = h.db.prepare("SELECT * FROM commission_records WHERE order_id='UI-DEAL'").get();
@@ -91,9 +93,10 @@ async function main() {
     evaluate("window.__commissionFetch = window.fetch; window.fetch = (url, options) => String(url).endsWith('/commission-settings/check') ? Promise.resolve(new Response(JSON.stringify({error:'检查失败，请重试'}),{status:500,headers:{'Content-Type':'application/json'}})) : window.__commissionFetch(url, options)");
     click('立即检查成交'); browser('wait', ['--text', '检查失败，请重试']); snapshot();
     evaluate('window.fetch = window.__commissionFetch; delete window.__commissionFetch');
-    click('立即检查成交'); browser('wait', ['--text', '本次新记了 0 笔返佣，0 笔待处理']); snapshot();
+    click('立即检查成交'); browser('wait', ['--text', '检查完成：新记 0 笔返佣，0 笔待处理']); snapshot();
     assert.deepEqual(originals(), originalData);
     console.log('UI ROUND02 PASS: actual check button, 1 commission/1 pending, three clicks dedup, error/retry, original business rows unchanged.');
+    browser('goto', ['--url', origin + '/internal/commission-settings']); reload();
     click('展开公司注册子服务');
     const child = evaluate("document.querySelector('main table tbody tr:nth-child(2) input').getAttribute('aria-label').replace(/返佣比例$/, '')");
     saveRate(child, '8'); reload(); click('展开公司注册子服务');

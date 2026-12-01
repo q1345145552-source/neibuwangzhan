@@ -14,7 +14,7 @@ type Employee = { id: number; name: string; role: string; status: string; enable
 type Deal = { at: number | null; eventAt: number; cents: number; currency: string; owner: string; ownerKnown: boolean; mismatch: boolean; beforeStart?: boolean };
 type OriginalCommission = {
   id: number; order_id: string; employee_id: number; employee_name: string; currency: string;
-  rate_units: number; received_cents: number; commission_cents: number;
+  rate_units: number; received_cents: number; commission_cents: number; assigned?: number;
 };
 
 /** SQLite 无后缀时间也是 UTC；不能依赖服务器所在时区。 */
@@ -164,9 +164,18 @@ export function runCommissionCheck(now = Date.now(), actor = "系统"): { commis
       else result.pending++;
     }
 
-    // 同一立即事务里重新核对已入账的原始返佣；待处理、不返佣和未成交单不参与。
-    const originals = db.prepare("SELECT * FROM commission_records WHERE status = '返佣' ORDER BY id").all() as OriginalCommission[];
+    // 原始返佣和管理员指定返佣一起核对；有过手动调整的单改为人工核对。
+    const originals = db.prepare(`SELECT id, order_id, employee_id, employee_name, currency,
+        rate_units, received_cents, commission_cents, 0 AS assigned
+      FROM commission_records WHERE status = '返佣'
+      UNION ALL SELECT id, order_id, employee_id, employee_name, currency,
+        rate_units, received_cents, commission_cents, 1 AS assigned
+      FROM commission_manual_entries WHERE record_type = '指定返佣' ORDER BY id`).all() as OriginalCommission[];
     const adjustment = db.prepare(`INSERT INTO commission_adjustments(original_commission_id, sequence, order_id,
+      employee_id, employee_name, currency, rate_units, received_cents, commission_cents, record_type, month, created_at)
+      VALUES (@originalId, @sequence, @orderId, @employeeId, @employeeName, @currency, @rate,
+        @received, @amount, @type, @month, @createdAt)`);
+    const assignedAdjustment = db.prepare(`INSERT INTO commission_assigned_adjustments(assigned_commission_id, sequence, order_id,
       employee_id, employee_name, currency, rate_units, received_cents, commission_cents, record_type, month, created_at)
       VALUES (@originalId, @sequence, @orderId, @employeeId, @employeeName, @currency, @rate,
         @received, @amount, @type, @month, @createdAt)`);
@@ -198,10 +207,30 @@ export function runCommissionCheck(now = Date.now(), actor = "系统"): { commis
         received = sum >= BigInt(total) ? total : Number(sum);
       } else continue;
 
+      if (db.prepare("SELECT 1 FROM commission_manual_entries WHERE order_id = ? AND record_type = '手动调整' LIMIT 1").get(original.order_id)) {
+        const lastReview = db.prepare("SELECT sequence, received_cents FROM commission_receipt_reviews WHERE order_id = ? ORDER BY sequence DESC LIMIT 1")
+          .get(original.order_id) as { sequence: number; received_cents: number } | undefined;
+        // 第一次人工核对从最后一次自动变动的实收开始，之后逐次比较已观察到的实收。
+        // 处理结果只关闭条目，不重置这个基准；回到曾经出现过的数也算一次新变化。
+        const lastAuto = lastReview ? undefined : db.prepare(`SELECT received_cents FROM ${original.assigned
+          ? "commission_assigned_adjustments WHERE assigned_commission_id" : "commission_adjustments WHERE original_commission_id"} = ? ORDER BY sequence DESC LIMIT 1`)
+          .get(original.id) as { received_cents: number } | undefined;
+        const previous = lastReview?.received_cents ?? lastAuto?.received_cents ?? original.received_cents;
+        if (received !== previous) {
+          db.prepare(`INSERT INTO commission_receipt_reviews(order_id, sequence, currency, previous_received_cents,
+            received_cents, rate_units, suggested_cents, reason, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+            .run(original.order_id, (lastReview?.sequence ?? 0) + 1, original.currency, previous, received,
+              original.rate_units, commissionCents(received, original.rate_units) - commissionCents(previous, original.rate_units),
+              "这单手动调整过，实收变了，请手动处理", checkedAt);
+          result.pending++;
+        }
+        continue;
+      }
+
       // 目标合计先舍入到分，再与已有合计相减；补回最多恢复成交时的返佣。
       const target = commissionCents(Math.min(received, original.received_cents), original.rate_units);
       const ledger = db.prepare(`SELECT COALESCE(SUM(commission_cents), 0) AS amount, COUNT(*) AS count
-        FROM commission_adjustments WHERE original_commission_id = ?`).get(original.id) as { amount: number; count: number };
+        FROM ${original.assigned ? "commission_assigned_adjustments WHERE assigned_commission_id" : "commission_adjustments WHERE original_commission_id"} = ?`).get(original.id) as { amount: number; count: number };
       const amount = target - original.commission_cents - ledger.amount;
       if (amount === 0) continue;
       const entry = {
@@ -210,7 +239,7 @@ export function runCommissionCheck(now = Date.now(), actor = "系统"): { commis
         currency: original.currency, rate: original.rate_units, received, amount,
         type: amount < 0 ? "扣回" : "补回", month: toThaiDate(checkedAt).slice(0, 7), createdAt: checkedAt,
       };
-      adjustment.run(entry);
+      (original.assigned ? assignedAdjustment : adjustment).run(entry);
       const before = (db.prepare("SELECT total_changes() AS n").get() as { n: number }).n;
       logOperation(actor, `自动${entry.type}返佣`, "commission", original.order_id, "检查到实收变化", "", JSON.stringify(entry), "返佣变动");
       if ((db.prepare("SELECT total_changes() AS n").get() as { n: number }).n === before) throw new Error("返佣操作记录保存失败");

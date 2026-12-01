@@ -67,9 +67,6 @@ export default function CommissionSettingsPage() {
   const [exchangeMessage, setExchangeMessage] = useState("");
   const [participantBusy, setParticipantBusy] = useState<number[]>([]);
   const [participantMessage, setParticipantMessage] = useState("");
-  const [checkBusy, setCheckBusy] = useState(false);
-  const [checkMessage, setCheckMessage] = useState("");
-  const [checkError, setCheckError] = useState("");
   const data = loaded?.token === token ? loaded.data : null;
 
   useEffect(() => {
@@ -85,17 +82,6 @@ export default function CommissionSettingsPage() {
 
   function updateData(update: (data: CommissionSettings) => CommissionSettings) {
     setLoaded(previous => previous && previous.token === token ? { ...previous, data: update(previous.data) } : previous);
-  }
-
-  async function checkDeals() {
-    setCheckBusy(true); setCheckMessage(""); setCheckError("");
-    try {
-      const response = await fetchWithAuth(`${endpoint}/check`, { method: "POST" });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "检查失败，请重试");
-      setCheckMessage(`本次新记了 ${result.commissions} 笔返佣，${result.pending} 笔待处理`);
-    } catch (e) { setCheckError(e instanceof Error ? e.message : "检查失败，请重试"); }
-    finally { setCheckBusy(false); }
   }
 
   async function saveExchange() {
@@ -126,11 +112,6 @@ export default function CommissionSettingsPage() {
   if (user.role !== "admin") return <p role="alert" className="py-12 text-center text-[var(--muted-foreground)]">没有权限，只有管理员可以打开返佣设置</p>;
 
   return <div className="flex flex-col gap-6 text-[var(--foreground)]">
-    <div className="flex flex-wrap items-center gap-3">
-      <Button size="sm" disabled={checkBusy} onClick={() => void checkDeals()}>{checkBusy ? "检查中…" : "立即检查成交"}</Button>
-      <span role="status" className="text-sm text-[var(--muted-foreground)]">{checkMessage}</span>
-      {checkError && <span role="alert" className="text-sm text-[var(--destructive)]">{checkError}</span>}
-    </div>
     <header><h1 className="text-2xl font-medium">返佣设置</h1><p className="mt-2 text-sm text-[var(--muted-foreground)]">设置各业务的返佣比例、人民币兑换泰铢的每月汇率，以及参与返佣的人员。</p></header>
     {error && <div role="alert">{error} <Button size="sm" variant="outline" onClick={() => setRetry(value => value + 1)}>重试</Button></div>}
     {!data && !error && <p role="status">加载中…</p>}

@@ -136,6 +136,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { name: "周报", href: "/internal/weekly-report", icon: BarChart3 },
       { name: "模板库", href: "/internal/templates", icon: Layers },
       { name: "办理月报", href: "/internal/handling-report", icon: Timer },
+      { name: "返佣", href: "/internal/commissions", icon: DollarSign },
       { name: "返佣设置", href: "/internal/commission-settings", icon: DollarSign },
     ],
   },
@@ -154,9 +155,9 @@ export const NAV_GROUPS: NavGroup[] = [
 export const BOTTOM_NAV: NavItem[] = [];
 
 /** 只有管理员能看到的菜单项 */
-const ADMIN_ONLY_NAV = new Set(["老板今日", "数据总览", "监督看板", "我的项目", "员工动态", "办理月报", "流程设置", "代理记账", "返佣设置"]);
+const ADMIN_ONLY_NAV = new Set(["老板今日", "数据总览", "监督看板", "我的项目", "员工动态", "办理月报", "流程设置", "代理记账", "返佣设置", "返佣"]);
 /** 客户账号（内部系统的 client 角色）看不到的菜单项 */
-const NOT_FOR_CLIENT_NAV = new Set(["全局搜索", "我的文件夹", "公司档案", "通知/规则", "客户评价", "返佣设置"]);
+const NOT_FOR_CLIENT_NAV = new Set(["全局搜索", "我的文件夹", "公司档案", "通知/规则", "客户评价", "返佣设置", "返佣"]);
 
 export function navForRole(items: NavItem[], role?: string): NavItem[] {
   if (role === "admin") return items;
