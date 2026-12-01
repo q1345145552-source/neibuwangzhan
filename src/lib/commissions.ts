@@ -1,0 +1,158 @@
+import { getDb, logOperation } from "./db";
+import { commissionParticipantEnabled, commissionSubServices } from "./commission-settings";
+import { parseCommissionUnits } from "./commission-settings-values";
+import { sourceOrderOf } from "./delivery-sync";
+import { bangkokDayRange, toThaiDate } from "./time";
+
+const START_AT = Date.parse(bangkokDayRange("2026-12-01").start.replace(" ", "T") + "Z");
+type Order = {
+  id: string; business_type_id: number; business_type_name: string; sub_service_type: string | null;
+  responsible_person: string | null; total_amount: number; currency: "CNY" | "THB"; source_system: string | null;
+};
+type Receipt = { id: number; amount: number; currency: string; verify_at: string };
+type Employee = { id: number; name: string; role: string; status: string; enabled: number | null };
+type Deal = { at: number | null; eventAt: number; cents: number; currency: string; owner: string; ownerKnown: boolean; mismatch: boolean; beforeStart?: boolean };
+
+/** SQLite 无后缀时间也是 UTC；不能依赖服务器所在时区。 */
+function utcMillis(value: string): number {
+  const normalized = value.replace(" ", "T");
+  return Date.parse(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(normalized) ? normalized : normalized + "Z");
+}
+
+/** 所有乘法和四舍五入均在整数分上完成，避免 3333.33 * 3% 的浮点误差。 */
+export function commissionCents(receivedCents: number, rateUnits: number): number {
+  return Number((BigInt(receivedCents) * BigInt(rateUnits) + BigInt(5000)) / BigInt(10000));
+}
+
+/** 每张订单原始结果永远只生成一次；立即事务在读订单前就取写锁，兼容多个进程。 */
+export function runCommissionCheck(now = Date.now(), actor = "系统"): { commissions: number; pending: number } {
+  if (!Number.isFinite(now)) throw new Error("检查时间无效");
+  const db = getDb();
+  return db.transaction(() => {
+    const checkedAt = new Date(now).toISOString();
+    const result = { commissions: 0, pending: 0 };
+    const employees = db.prepare(`SELECT e.id, e.name, e.role, e.status, p.enabled FROM employees e
+      LEFT JOIN commission_participants p ON p.employee_id = e.id WHERE e.role IN ('employee', 'admin')`).all() as Employee[];
+    const rates = new Map((db.prepare("SELECT business_type_id, sub_service_key, rate_units FROM commission_rates").all() as
+      { business_type_id: number; sub_service_key: string; rate_units: number | null }[])
+      .map(r => [`${r.business_type_id}:${r.sub_service_key}`, r.rate_units]));
+    const orders = db.prepare(`SELECT o.id, o.business_type_id, b.name AS business_type_name, o.sub_service_type,
+      o.responsible_person, o.total_amount, o.currency, o.source_system
+      FROM orders o JOIN business_types b ON b.id = o.business_type_id
+      WHERE o.status != '客户取消' AND NOT EXISTS (SELECT 1 FROM commission_observations c WHERE c.order_id = o.id)
+      AND NOT EXISTS (SELECT 1 FROM commission_records c WHERE c.order_id = o.id) ORDER BY o.id`).all() as Order[];
+    const observe = db.prepare(`INSERT OR IGNORE INTO commission_observations(order_id, deal_at, first_checked_at, outcome, reason) VALUES (?, ?, ?, ?, ?)`);
+    const record = db.prepare(`INSERT OR IGNORE INTO commission_records(order_id, employee_id, employee_name, responsible_person,
+      business_type_id, business_type_name, sub_service_key, sub_service_name, currency, received_cents,
+      rate_units, commission_cents, deal_at, month, status, reason, created_at)
+      VALUES (@orderId, @employeeId, @employeeName, @owner, @lineId, @lineName, @subKey, @subName, @currency, @received,
+      @rate, @amount, @dealAt, @month, @status, @reason, @createdAt)`);
+
+    function receiptOwner(receipt: Receipt, order: Order): string | undefined {
+      const snapshot = db.prepare(`SELECT responsible_person FROM commission_receipt_owners
+        WHERE finance_id = ? AND order_id = ? AND verify_at = ? ORDER BY id DESC LIMIT 1`)
+        .get(receipt.id, order.id, receipt.verify_at) as { responsible_person: string } | undefined;
+      return snapshot?.responsible_person;
+    }
+
+    function internalDeal(order: Order): Deal | null {
+      const total = parseCommissionUnits(order.total_amount, 2, Number.MAX_SAFE_INTEGER);
+      if (total === undefined || total <= 0) return null;
+      const receipts = (db.prepare(`SELECT id, amount, currency, verify_at FROM finances
+        WHERE order_id = ? AND type = 'income' AND status = 'paid' ORDER BY julianday(verify_at), id`).all(order.id) as Receipt[])
+        .map(r => ({ ...r, at: utcMillis(r.verify_at), cents: parseCommissionUnits(r.amount, 2, Number.MAX_SAFE_INTEGER) }));
+      // 损坏的历史时间/金额不猜测，留下日志，修复源数据后下一轮可重新判断。
+      if (receipts.some(r => !Number.isFinite(r.at) || r.cents === undefined)) {
+        console.error(`[commissions] 订单 ${order.id} 的已到账收入时间或金额无效，未生成返佣`);
+        return null;
+      }
+      let received = BigInt(0);
+      let completing: (typeof receipts)[number] | undefined;
+      const mismatches = receipts.filter(r => r.at <= now && r.currency !== order.currency);
+      for (const receipt of receipts) {
+        if (receipt.at > now || receipt.currency !== order.currency) continue;
+        received += BigInt(receipt.cents!);
+        if (!completing && received >= BigInt(total)) completing = receipt;
+      }
+      if (!completing && !mismatches.length) return null;
+      const event = completing ?? mismatches.find(r => r.at >= START_AT) ?? mismatches[0];
+      const owner = receiptOwner(event, order);
+      // 上线前已到账的单没有快照；仅在成交后没有可能改负责人的记录时信任当前负责人。
+      const ownerKnown = owner !== undefined || !db.prepare(`SELECT 1 FROM audit_logs
+        WHERE target_type = 'order' AND target_id = ? AND julianday(created_at) > julianday(?)
+        AND (action = '待分类改派' OR (action = '修改订单' AND instr(detail, 'responsible_person') > 0)) LIMIT 1`)
+        .get(order.id, event.verify_at);
+      return {
+        at: completing?.at ?? null, eventAt: event.at,
+        cents: received >= BigInt(total) ? total : Number(received), currency: order.currency,
+        owner: owner ?? order.responsible_person ?? "", ownerKnown, mismatch: mismatches.length > 0,
+      };
+    }
+
+    function storefrontDeal(order: Order): Deal | null {
+      const source = sourceOrderOf(db, order.id);
+      if (!source) return null;
+      const bill = db.prepare("SELECT net_cents, currency, financial_json, updated_at FROM sync_orders WHERE source_order_no = ?")
+        .get(source) as { net_cents: number; currency: string; financial_json: string; updated_at: string } | undefined;
+      if (!bill) return null;
+      let financial: { billingStatus?: string } | null;
+      try { financial = JSON.parse(bill.financial_json); } catch { return null; }
+      if (financial?.billingStatus !== "paid" || !Number.isSafeInteger(bill.net_cents) || bill.net_cents < 0) return null;
+      return { at: now, eventAt: now, cents: bill.net_cents, currency: bill.currency, owner: order.responsible_person ?? "", ownerKnown: true, mismatch: false,
+        beforeStart: utcMillis(bill.updated_at) < START_AT };
+    }
+
+    for (const order of orders) {
+      const deal = order.source_system === "storefront" ? storefrontDeal(order) : !order.source_system ? internalDeal(order) : null;
+      if (!deal) continue;
+      const dealAt = deal.at === null ? null : new Date(deal.at).toISOString();
+      const subKey = order.sub_service_type || "";
+      const rate = rates.get(`${order.business_type_id}:${subKey}`) ?? rates.get(`${order.business_type_id}:`) ?? null;
+      const amount = rate === null ? null : commissionCents(deal.cents, rate);
+      const excluded = deal.beforeStart || deal.eventAt < START_AT ? "成交时间早于返佣启用时间" : rate === 0 ? "比例为 0，不返佣"
+        : deal.at !== null && (deal.cents === 0 || amount === 0) ? "返佣金额四舍五入到分为 0" : "";
+      if (excluded) {
+        // 只有实际成交才永久排除旧单；早于启用日的异币种部分收款不等于已成交。
+        if (deal.at !== null || deal.eventAt >= START_AT) observe.run(order.id, dealAt, checkedAt, "不返佣", excluded);
+        continue;
+      }
+
+      const reasons: string[] = [];
+      if (!deal.ownerKnown) reasons.push("成交后订单负责人可能被修改过，请确认返佣对象");
+      if (deal.mismatch) reasons.push("收款币种和订单不同");
+      if (rate === null) reasons.push("业务线和子服务都还没设比例");
+      const owners = deal.owner.split(/[\/、,，]/).map(n => n.trim()).filter(Boolean);
+      let employee: Employee | undefined;
+      if (!owners.length) reasons.push("负责人为空");
+      else if (owners.length > 1) reasons.push("负责人写了不止一个人");
+      else {
+        const matches = employees.filter(e => e.name.trim().toLowerCase() === owners[0].toLowerCase());
+        if (!matches.length) reasons.push("负责人在员工名单里找不到");
+        else if (matches.length > 1) reasons.push("负责人在员工名单里对应不止一个人");
+        else {
+          employee = matches[0];
+          if (["离职", "停薪留职"].includes(employee.status)) reasons.push(`负责人已${employee.status}`);
+          if (!commissionParticipantEnabled(employee.role, employee.enabled)) reasons.push("负责人的参与返佣开关是关的");
+        }
+      }
+      const status = reasons.length ? "待处理" : "返佣";
+      const reason = reasons.join("；");
+      if (!observe.run(order.id, dealAt, checkedAt, status, reason).changes) continue;
+      const sub = commissionSubServices({ id: order.business_type_id, name: order.business_type_name }).find(s => s.key === subKey);
+      const entry = {
+        orderId: order.id, employeeId: deal.ownerKnown ? employee?.id ?? null : null,
+        employeeName: deal.ownerKnown ? employee?.name ?? "" : "", owner: deal.owner,
+        lineId: order.business_type_id, lineName: order.business_type_name, subKey, subName: sub?.label ?? subKey,
+        currency: deal.currency, received: deal.cents, rate, amount, dealAt,
+        month: dealAt ? toThaiDate(dealAt).slice(0, 7) : null, status, reason, createdAt: checkedAt,
+      };
+      if (!record.run(entry).changes) throw new Error(`订单 ${order.id} 返佣记录冲突`);
+      const before = (db.prepare("SELECT total_changes() AS n").get() as { n: number }).n;
+      logOperation(actor, status === "返佣" ? "自动记返佣" : "返佣待处理", "commission", order.id, reason || "检查到新成交订单", "", JSON.stringify(entry), "成交返佣");
+      if ((db.prepare("SELECT total_changes() AS n").get() as { n: number }).n === before) throw new Error("返佣操作记录保存失败");
+      if (status === "返佣") result.commissions++;
+      else result.pending++;
+    }
+    return result;
+  }).immediate();
+}

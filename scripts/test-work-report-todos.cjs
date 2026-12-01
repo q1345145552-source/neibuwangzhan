@@ -88,6 +88,7 @@ function check(name, fn) {
       const fakeDb = { prepare: () => ({ all: () => { orders++; return []; } }) };
       const context = vm.createContext({ exports: {}, require: id => {
         if (id === '@/lib/db') return { getDb: () => fakeDb };
+        if (id === '@/lib/commissions') return { runCommissionCheck() {} };
         if (id === '@/lib/time') return { bangkokToday: () => '2026-10-19' };
         if (id === '@/lib/step-overdue') return { currentStepTimings: () => [] };
         if (id === '@/lib/work-report-policy') return { workReportTodoSchedule };

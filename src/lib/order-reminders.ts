@@ -4,6 +4,7 @@ import { bangkokToday } from "@/lib/time";
 import { currentStepTimings } from "@/lib/step-overdue";
 import { runDailyWorkReportTodos } from "@/lib/work-report-sync";
 import { workReportTodoSchedule } from "@/lib/work-report-policy";
+import { runCommissionCheck } from "@/lib/commissions";
 
 /**
  * 订单提醒（2026-10-16 老板定）：
@@ -118,6 +119,11 @@ export function runReminderTick(now = Date.now()): void {
   try {
     if (s.lastOrderAt === undefined || now - s.lastOrderAt >= 3_600_000) {
       runOrderReminders();
+      try {
+        runCommissionCheck(now);
+      } catch (error) {
+        console.error("[reminders] 成交返佣检查失败，下一小时重试:", error);
+      }
       s.lastOrderAt = now;
     }
     const schedule = workReportTodoSchedule(now);

@@ -51,6 +51,7 @@ const db = require('../src/lib/db.ts').getDb();
   const fakeDb = { prepare: sql => ({ all: () => { assert(sql.includes('FROM certificates')); orderChecks++; return []; } }) };
   const context = vm.createContext({ exports: {}, require: id => {
     if (id === '@/lib/db') return { getDb: () => fakeDb };
+    if (id === '@/lib/commissions') return { runCommissionCheck() {} };
     if (id === '@/lib/time') return { bangkokToday: () => '2026-10-20' };
     if (id === '@/lib/step-overdue') return { currentStepTimings: () => [] };
     if (id === '@/lib/work-report-sync') return { runDailyWorkReportTodos() {} };

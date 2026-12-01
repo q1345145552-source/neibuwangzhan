@@ -20,7 +20,7 @@ export async function GET(req: NextRequest) {
   // 审计日志是"谁在什么时候改了什么"的全量记录（含金额、负责人变更等），
   // 普通员工只应看到自己的操作，全量视图限管理员
   // 代理记账和返佣设置的记录只给管理员，避免同名员工读到管理员的金额设置。
-  if (auth.role !== "admin") { sql += " AND actor = ? AND target_type NOT IN ('agent_rebate', 'agent', 'commission_setting')"; params.push(auth.name); }
+  if (auth.role !== "admin") { sql += " AND actor = ? AND target_type NOT IN ('agent_rebate', 'agent', 'commission_setting', 'commission')"; params.push(auth.name); }
   if (targetType) { sql += " AND target_type = ?"; params.push(targetType); }
   if (targetId) { sql += " AND target_id = ?"; params.push(targetId); }
   sql += " ORDER BY created_at DESC LIMIT ?";

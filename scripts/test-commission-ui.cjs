@@ -72,6 +72,28 @@ async function main() {
     }
     reload(); assert.equal(rateValue('公司注册'), '5');
     console.log('UI PASS 04/05/06: refreshed 5/2.55/0/blank, exact statuses and invalid input messages.');
+    // 第02轮：真实页面按钮 -> 管理员路由 -> 隔离库，包含统计、重复检查和失败重试。
+    const paidAt = new Date(Date.now() - 1000).toISOString();
+    for (const [id, owner] of [['UI-DEAL', '返佣员工'], ['UI-PENDING', '']]) {
+      h.db.prepare("INSERT INTO orders(id,customer_name,business_type_id,responsible_person,total_amount,currency,status) VALUES (?,'界面隔离客户',1,?,10000,'CNY','进行中')").run(id, owner);
+      h.db.prepare("INSERT INTO finances(order_id,type,amount,currency,status,verify_at) VALUES (?,'income',10000,'CNY','paid',?)").run(id, paidAt);
+    }
+    const originals = () => ['orders', 'finances', 'payslips', 'agent_rebates'].map(t => h.db.prepare(`SELECT * FROM ${t} ORDER BY rowid`).all());
+    const originalData = originals();
+    for (let attempt = 0; attempt < 3; attempt++) {
+      click('立即检查成交');
+      browser('wait', ['--text', attempt ? '本次新记了 0 笔返佣，0 笔待处理' : '本次新记了 1 笔返佣，1 笔待处理']);
+      snapshot(); assert.deepEqual(originals(), originalData);
+    }
+    const earned = h.db.prepare("SELECT * FROM commission_records WHERE order_id='UI-DEAL'").get();
+    assert.equal(earned.received_cents, 1000000); assert.equal(earned.commission_cents, 50000); assert.equal(earned.employee_name, '返佣员工');
+    assert.equal(h.db.prepare("SELECT count(*) n FROM commission_records WHERE order_id IN ('UI-DEAL','UI-PENDING')").get().n, 2);
+    evaluate("window.__commissionFetch = window.fetch; window.fetch = (url, options) => String(url).endsWith('/commission-settings/check') ? Promise.resolve(new Response(JSON.stringify({error:'检查失败，请重试'}),{status:500,headers:{'Content-Type':'application/json'}})) : window.__commissionFetch(url, options)");
+    click('立即检查成交'); browser('wait', ['--text', '检查失败，请重试']); snapshot();
+    evaluate('window.fetch = window.__commissionFetch; delete window.__commissionFetch');
+    click('立即检查成交'); browser('wait', ['--text', '本次新记了 0 笔返佣，0 笔待处理']); snapshot();
+    assert.deepEqual(originals(), originalData);
+    console.log('UI ROUND02 PASS: actual check button, 1 commission/1 pending, three clicks dedup, error/retry, original business rows unchanged.');
     click('展开公司注册子服务');
     const child = evaluate("document.querySelector('main table tbody tr:nth-child(2) input').getAttribute('aria-label').replace(/返佣比例$/, '')");
     saveRate(child, '8'); reload(); click('展开公司注册子服务');
@@ -109,12 +131,15 @@ async function main() {
     for (const actor of ['employee', 'client']) {
       login(actor); assert(!evaluate("!!document.querySelector('nav a[href=\"/internal/commission-settings\"]')"));
       assert.equal(evaluate("document.querySelectorAll('main input').length"), 0);
+      assert(!evaluate("Array.from(document.querySelectorAll('main button')).some(b=>b.textContent==='立即检查成交')"));
+      assert.equal(evaluate("fetch('/api/internal/commission-settings/check',{method:'POST',headers:{Authorization:'Bearer '+localStorage.getItem('authToken')}}).then(r=>r.status)"), 403);
       const before = settingTables();
       const result = evaluate("fetch('/api/internal/commission-settings',{method:'POST',headers:{Authorization:'Bearer '+localStorage.getItem('authToken'),'Content-Type':'application/json'},body:JSON.stringify({kind:'rate',businessTypeId:1,subServiceKey:'',value:'99'})}).then(async r=>({status:r.status,body:await r.json()}))");
       assert.equal(result.status, 403); assert.deepEqual(settingTables(), before);
     }
     evaluate("localStorage.removeItem('authToken'); location.href='/internal/commission-settings'"); browser('wait', ['--url', '/login']);
     const anonymous = evaluate("fetch('/api/internal/commission-settings').then(r=>r.status)"); assert.equal(anonymous, 401);
+    assert.equal(evaluate("fetch('/api/internal/commission-settings/check',{method:'POST'}).then(r=>r.status)"), 401);
     console.log('UI PASS 02/03: actual employee/client page denied, menu absent, direct save 403 with no writes; anonymous redirected and API 401.');
     console.log('COMMISSION UI: ALL PASS; local production server + isolated fixture ' + h.fixture);
   } finally {
