@@ -7,6 +7,7 @@ import { ensureAccessSchema } from "./access-schema";
 import { ensureWorkflowSchema } from "./workflow-schema";
 import { ensureCustomerKitSchema } from "./customer-kit-schema";
 import { ensureAgentSchema } from "./agent-schema";
+import { ensureCommissionPayslipSchema } from "./commission-payslip-schema";
 import { ensureCommissionSettingsSchema } from "./commission-settings-schema";
 import { ensureCommissionSchema } from "./commission-schema";
 import { ensureCommissionAdjustmentSchema } from "./commission-adjustment-schema";
@@ -51,6 +52,7 @@ export function getDb(): Database.Database {
       ensureCommissionAdjustmentSchema(database);
       ensureCommissionOverviewSchema(database);
       ensureCommissionReceiptReviewSchema(database);
+      ensureCommissionPayslipSchema(database);
       if (commercePilotEnabled()) ensureCommerceSchema(database);
     } catch (error) {
       database.close();

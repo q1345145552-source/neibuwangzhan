@@ -1,3 +1,4 @@
+import { refreshCommissionPayslips } from "./commission-payslips";
 import { getDb, logOperation } from "./db";
 import { subServices } from "./constants";
 import { formatCommissionUnits, type CommissionSettings } from "./commission-settings-values";
@@ -66,6 +67,7 @@ export function saveCommissionExchange(actor: string, month: string, rate: numbe
     db.prepare(`INSERT INTO commission_monthly_rates (month, rate_units) VALUES (?, ?)
       ON CONFLICT(month) DO UPDATE SET rate_units = excluded.rate_units`).run(month, rate);
     audit(actor, `exchange:${month}`, `每月汇率：${month}，1 元人民币兑换泰铢`, old ? formatCommissionUnits(old.rate_units, 4) : "未设置", formatCommissionUnits(rate, 4), "每月汇率");
+    refreshCommissionPayslips(db);
   })();
 }
 

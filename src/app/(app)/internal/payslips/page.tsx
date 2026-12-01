@@ -206,7 +206,7 @@ export default function PayslipsPage() {
         body: JSON.stringify({
           id,
           bonus: row.bonus === "" || row.bonus === null ? 0 : Number(row.bonus),
-          commission: row.commission === "" || row.commission === null ? 0 : Number(row.commission),
+          ...(row.month < "2026-12" ? { commission: row.commission === "" || row.commission === null ? 0 : Number(row.commission) } : {}),
           overtime: row.overtime === "" || row.overtime === null ? 0 : Number(row.overtime),
           withholding_tax: row.withholding_tax === "" || row.withholding_tax === null ? 0 : Number(row.withholding_tax),
         }),
@@ -414,7 +414,7 @@ export default function PayslipsPage() {
               {genMsg && <span className="text-xs text-emerald-600 dark:text-emerald-400">{genMsg}</span>}
               {err && <span className="text-xs text-red-500">{err}</span>}
             </div>
-            <p className="text-xs text-[var(--muted-foreground)]">保存「工资设置」后，该员工所有月份的草稿 / 打回工资单会自动刷新自动项，无需重新生成。奖金、佣金、加班费、预扣税不变；待确认 / 已确认 / 已发放的工资单不变。</p>
+            <p className="text-xs text-[var(--muted-foreground)]">{month < "2026-12" ? "保存「工资设置」后，该员工所有月份的草稿 / 打回工资单会自动刷新自动项，无需重新生成。奖金、佣金、加班费、预扣税不变；待确认 / 已确认 / 已发放的工资单不变。" : "保存「工资设置」后，草稿 / 打回工资单会自动刷新自动项。佣金由返佣自动计算，缺少汇率的流水暂不计入。奖金、加班费、预扣税不变；待确认 / 已确认 / 已发放的工资单不变。"}</p>
             <p className="text-xs text-[var(--muted-foreground)]">日薪＝总工资÷30，时薪＝日薪÷8；每月迟到前30分钟豁免，超出部分每分钟扣10铢。请假是否扣款以审批的带薪标记为准，病假证明仅作核查留档。</p>
 
             {loading ? (
@@ -461,7 +461,7 @@ export default function PayslipsPage() {
                             <input type="number" min="0" step="0.01" value={p.bonus ?? ""} onChange={(e) => updateField(p.id, "bonus", e.target.value)} className="h-8 w-24 rounded-md border border-[var(--border)] bg-[var(--background)] px-2 text-right text-base text-[var(--foreground)] outline-none focus:border-[var(--ring)]" />
                           </td>
                           <td className="py-2.5 px-3 text-right">
-                            <input type="number" min="0" step="0.01" value={p.commission ?? ""} onChange={(e) => updateField(p.id, "commission", e.target.value)} className="h-8 w-24 rounded-md border border-[var(--border)] bg-[var(--background)] px-2 text-right text-base text-[var(--foreground)] outline-none focus:border-[var(--ring)]" />
+                            {p.month >= "2026-12" ? <span title="返佣自动计算" className="tabular-nums">{Number(p.commission || 0).toFixed(2)}</span> : <input type="number" min="0" step="0.01" value={p.commission ?? ""} onChange={(e) => updateField(p.id, "commission", e.target.value)} className="h-8 w-24 rounded-md border border-[var(--border)] bg-[var(--background)] px-2 text-right text-base text-[var(--foreground)] outline-none focus:border-[var(--ring)]" />}
                           </td>
                           <td className="py-2.5 px-3 text-right">
                             <input type="number" min="0" step="0.01" value={p.overtime ?? ""} onChange={(e) => updateField(p.id, "overtime", e.target.value)} className="h-8 w-24 rounded-md border border-[var(--border)] bg-[var(--background)] px-2 text-right text-base text-[var(--foreground)] outline-none focus:border-[var(--ring)]" />

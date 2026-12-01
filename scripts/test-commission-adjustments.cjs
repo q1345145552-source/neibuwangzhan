@@ -40,7 +40,12 @@ const changes = id => db.prepare('SELECT * FROM commission_adjustments WHERE ord
 const balance = id => original(id).commission_cents + changes(id).reduce((s, r) => s + r.commission_cents, 0);
 const tableNames = () => db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map(r => r.name);
 const rows = t => db.prepare('SELECT * FROM "' + t.replaceAll('"', '""') + '" ORDER BY rowid').all();
-const sourceSnapshot = () => Object.fromEntries(tableNames().filter(t => !['commission_records', 'commission_observations', 'commission_adjustments', 'audit_logs'].includes(t)).map(t => [t, rows(t)]));
+const sourceSnapshot = () => Object.fromEntries(tableNames().filter(t => !['commission_records', 'commission_observations', 'commission_adjustments', 'audit_logs'].includes(t)).map(t => [t, rows(t).map(row => {
+  // 第05轮允许只刷新12月起可编辑工资单的佣金和返佣明细，其余字段仍逐列保护。
+  if (t !== 'payslips' || row.month < '2026-12' || !['草稿','打回'].includes(row.status)) return row;
+  const rest = { ...row }, parsed = JSON.parse(row.summary); delete rest.commission; delete parsed.commission_details;
+  return { ...rest, summary: JSON.stringify(parsed) };
+})]));
 const allSnapshot = () => Object.fromEntries(tableNames().map(t => [t, rows(t)]));
 function check(when = now) {
   const source = sourceSnapshot(), originals = rows('commission_records'), observations = rows('commission_observations');
@@ -141,6 +146,7 @@ async function main() {
     }
     db.prepare("INSERT INTO agent_rebates(order_id,agent_account_id,rebate_cents) VALUES ('SOURCES','fixture-agent',300000)").run();
     db.prepare("UPDATE finances SET amount=6000 WHERE order_id='SOURCES'").run(); check(); assert.equal(balance('SOURCES'), 30000);
+    for(const p of rows('payslips')) assert.equal(p.commission,['草稿','打回'].includes(p.status)?0:123);
   });
   group('计入发现月份按曼谷跨年边界；当前总价降低重算，恢复后不超过成交实收；异币种/未核对/支出不计', () => {
     order('TIME'); receipt('TIME', 10000); check();

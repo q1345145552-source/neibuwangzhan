@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getDb, logOperation } from "@/lib/db";
 import { verifyAuth, isStaff } from "@/lib/auth";
 import { readJson } from "@/lib/req";
+import { AUTO_COMMISSION_MONTH, refreshCommissionPayslips } from "@/lib/commission-payslips";
 import { computeDeductions } from "@/lib/payslips";
 import { bangkokMonthKey } from "@/lib/time";
 
@@ -18,6 +19,8 @@ export async function GET(req: NextRequest) {
   const db = getDb();
   const month = new URL(req.url).searchParams.get("month") || "";
 
+  if (month === "all" || !month || month >= AUTO_COMMISSION_MONTH) refreshCommissionPayslips(db, auth.role === "admin" ? undefined : auth.id);
+
   if (auth.role === "admin") {
     if (month === "all") {
       const rows = db.prepare(`SELECT ${FIELDS} FROM payslips ORDER BY month DESC, employee_name ASC, id ASC`).all();
@@ -30,14 +33,14 @@ export async function GET(req: NextRequest) {
 
   // 员工：只看自己的工资单
   if (month && MONTH_RE.test(month)) {
-    const rows = db.prepare(`SELECT ${FIELDS} FROM payslips WHERE employee_name = ? AND month = ? ORDER BY month DESC, id DESC`).all(auth.name, month);
+    const rows = db.prepare(`SELECT ${FIELDS} FROM payslips WHERE employee_id = ? AND month = ? ORDER BY month DESC, id DESC`).all(auth.id, month);
     return NextResponse.json(rows);
   }
-  const rows = db.prepare(`SELECT ${FIELDS} FROM payslips WHERE employee_name = ? ORDER BY month DESC, id DESC`).all(auth.name);
+  const rows = db.prepare(`SELECT ${FIELDS} FROM payslips WHERE employee_id = ? ORDER BY month DESC, id DESC`).all(auth.id);
   return NextResponse.json(rows);
 }
 
-// POST /api/payslips — 生成某月工资单（仅管理员）：自动读收入 + 自动算扣除；手动项（奖金/佣金/加班费/预扣税）保留已有值
+// POST /api/payslips — 自动读收入和扣除；12月起佣金由返佣总账计算，之前月份保留手填佣金。
 export async function POST(req: NextRequest) {
   const auth = await verifyAuth(req);
   if (!auth) return NextResponse.json({ error: "未登录" }, { status: 401 });
@@ -89,7 +92,8 @@ export async function POST(req: NextRequest) {
         created++;
       }
     }
-  })();
+    if (month >= AUTO_COMMISSION_MONTH) refreshCommissionPayslips(db);
+  }).immediate();
 
   logOperation(auth.name, "生成工资单", "payslip", month, `生成 ${created} 张`);
 
@@ -108,8 +112,11 @@ export async function PATCH(req: NextRequest) {
   const id = Number(body?.id);
   if (!Number.isInteger(id) || id <= 0) return NextResponse.json({ error: "缺少工资单" }, { status: 400 });
 
-  const existing = db.prepare("SELECT id FROM payslips WHERE id = ?").get(id);
+  const existing = db.prepare("SELECT id, month, status FROM payslips WHERE id = ?").get(id) as { id: number; month: string; status: string } | undefined;
   if (!existing) return NextResponse.json({ error: "工资单不存在" }, { status: 404 });
+
+  if (existing.month >= AUTO_COMMISSION_MONTH && !["草稿", "打回"].includes(existing.status)) return NextResponse.json({ error: "已锁定的工资单不能修改" }, { status: 400 });
+  if (existing.month >= AUTO_COMMISSION_MONTH && body?.commission !== undefined) return NextResponse.json({ error: "佣金由返佣自动计算，不能手动修改" }, { status: 400 });
 
   const sets: string[] = [];
   const params: unknown[] = [];
@@ -123,7 +130,7 @@ export async function PATCH(req: NextRequest) {
   }
   if (sets.length === 0) return NextResponse.json({ error: "无更新字段" }, { status: 400 });
 
-  db.prepare(`UPDATE payslips SET ${sets.join(", ")} WHERE id = ?`).run(...params, id);
+  db.prepare(`UPDATE payslips SET ${sets.join(", ")} WHERE id = ? AND (month < '2026-12' OR status IN ('草稿', '打回'))`).run(...params, id);
 
   const row = db.prepare(`SELECT ${FIELDS} FROM payslips WHERE id = ?`).get(id);
   return NextResponse.json(row);

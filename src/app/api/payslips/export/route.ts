@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { verifyAuth } from "@/lib/auth";
+import { refreshCommissionPayslips } from "@/lib/commission-payslips";
 import { buildPayslipBreakdown } from "@/lib/payslip-breakdown";
 import * as XLSX from "xlsx";
 
@@ -28,6 +29,7 @@ export async function GET(req: NextRequest) {
   if (!/^\d{4}-\d{2}$/.test(month)) return NextResponse.json({ error: "月份格式不正确" }, { status: 400 });
 
   const db = getDb();
+  if (month >= "2026-12") refreshCommissionPayslips(db);
   const rows = db.prepare(
     "SELECT id, employee_id, employee_name, month, base_salary, diligence_bonus, skill_allowance, bonus, commission, overtime, merit_income, social_security, late_deduction, personal_leave_deduction, sick_leave_deduction, absence_deduction, demerit_deduction, withholding_tax, summary FROM payslips WHERE month = ? ORDER BY employee_name ASC, id ASC"
   ).all(month) as any[];

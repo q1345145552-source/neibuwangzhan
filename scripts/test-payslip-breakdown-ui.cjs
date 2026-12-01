@@ -17,7 +17,7 @@ assert(['127.0.0.1','localhost'].includes(new URL(origin).hostname));
   await h.call('payslips','POST',{month:'2026-10'});
   h.native.exec("UPDATE payslips SET status='待确认'");
   let actor;
-  const exportRoute=load('src/app/api/payslips/export/route.ts',{'next/server':{NextResponse:Response},'@/lib/db':{getDb:()=>h.db},'@/lib/auth':{verifyAuth:async()=>actor},xlsx:XLSX,'@/lib/payslip-breakdown':load('src/lib/payslip-breakdown.ts')});
+  const exportRoute=load('src/app/api/payslips/export/route.ts',{'@/lib/commission-payslips':{refreshCommissionPayslips(){throw Error('Legacy export must not refresh commissions');}},'next/server':{NextResponse:Response},'@/lib/db':{getDb:()=>h.db},'@/lib/auth':{verifyAuth:async()=>actor},xlsx:XLSX,'@/lib/payslip-breakdown':load('src/lib/payslip-breakdown.ts')});
   async function open(user){
    actor=user;h.setActor(user);
    const context=await browser.newContext({viewport:{width,height:900},isMobile:width===390,hasTouch:width===390,serviceWorkers:'block'});

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb, sendNotification, logOperation } from "@/lib/db";
 import { verifyAuth, isStaff } from "@/lib/auth";
+import { AUTO_COMMISSION_MONTH, lockPayslipCommissions, releasePayslipCommissions, refreshCommissionPayslips } from "@/lib/commission-payslips";
 import { readJson } from "@/lib/req";
 import { PAYSLIP_REJECTED_TITLE, PAYSLIP_PAID_TITLE } from "@/lib/notification-types";
 
@@ -46,11 +47,12 @@ export async function POST(req: NextRequest) {
     const p = db.prepare("SELECT id, employee_name, month, status FROM payslips WHERE id = ?").get(id) as
       { id: number; employee_name: string; month: string; status: string } | undefined;
     if (!p) return NextResponse.json({ error: "工资单不存在" }, { status: 404 });
-    if (auth.name !== p.employee_name) return NextResponse.json({ error: "只能打回自己的工资单" }, { status: 403 });
+    if (p.month >= AUTO_COMMISSION_MONTH ? auth.id !== (db.prepare("SELECT employee_id FROM payslips WHERE id = ?").get(id) as { employee_id: number }).employee_id : auth.name !== p.employee_name) return NextResponse.json({ error: "只能打回自己的工资单" }, { status: 403 });
     if (p.status !== "待确认") return NextResponse.json({ error: `当前状态（${p.status}）不能打回` }, { status: 400 });
     if (typeof body?.reason !== "string" || !reason) return NextResponse.json({ error: "请填写修改意见" }, { status: 400 });
     const changed = db.prepare("UPDATE payslips SET status = '打回', reject_reason = ? WHERE id = ? AND status = '待确认'").run(reason, id);
     if (changed.changes !== 1) return NextResponse.json({ error: "工资单状态已变化，请刷新后重试" }, { status: 409 });
+    releasePayslipCommissions(db, id, p.month);
     // 与系统“所有管理员”口径一致，不只通知原处理人；按通知使用的姓名身份去重。
     const bosses = db.prepare("SELECT DISTINCT name FROM employees WHERE role = 'admin' AND TRIM(name) <> ''").all() as { name: string }[];
     const insert = db.prepare("INSERT INTO notifications (type, title, body, recipient, related_id, related_type) VALUES (?, ?, ?, ?, ?, ?)");
@@ -66,13 +68,21 @@ export async function POST(req: NextRequest) {
   if (action === "send") {
     if (auth.role !== "admin") return NextResponse.json({ error: "仅管理员可操作" }, { status: 403 });
     if (p.status !== "草稿" && p.status !== "打回") return NextResponse.json({ error: `当前状态（${p.status}）不能发送` }, { status: 400 });
-    db.prepare("UPDATE payslips SET status = '待确认', reject_reason = '' WHERE id = ?").run(id);
-    sendNotification("payslip", "工资单待确认", `你 ${p.month} 的工资单已生成，请查看并确认`, p.employee_name, String(id), "payslip");
-    logOperation(auth.name, "发送工资单", "payslip", String(id), p.employee_name);
+    return db.transaction(() => {
+      const current = db.prepare("SELECT status FROM payslips WHERE id = ?").get(id) as { status: string } | undefined;
+      if (!current || !["草稿", "打回"].includes(current.status)) return NextResponse.json({ error: "工资单状态已变化，请刷新后重试" }, { status: 409 });
+      lockPayslipCommissions(db, id);
+      db.prepare("UPDATE payslips SET status = '待确认', reject_reason = '' WHERE id = ?").run(id);
+      if (p.month >= AUTO_COMMISSION_MONTH) refreshCommissionPayslips(db);
+      sendNotification("payslip", "工资单待确认", `你 ${p.month} 的工资单已生成，请查看并确认`, p.employee_name, String(id), "payslip");
+      logOperation(auth.name, "发送工资单", "payslip", String(id), p.employee_name);
+      return NextResponse.json(db.prepare(`SELECT ${FIELDS} FROM payslips WHERE id = ?`).get(id));
+    }).immediate();
   } else if (action === "confirm") {
-    if (auth.name !== p.employee_name) return NextResponse.json({ error: "只能确认自己的工资单" }, { status: 403 });
+    if (p.month >= AUTO_COMMISSION_MONTH ? auth.id !== (db.prepare("SELECT employee_id FROM payslips WHERE id = ?").get(id) as { employee_id: number }).employee_id : auth.name !== p.employee_name) return NextResponse.json({ error: "只能确认自己的工资单" }, { status: 403 });
     if (p.status !== "待确认") return NextResponse.json({ error: `当前状态（${p.status}）不能确认` }, { status: 400 });
-    db.prepare("UPDATE payslips SET status = '已确认' WHERE id = ?").run(id);
+    const changed = db.prepare("UPDATE payslips SET status = '已确认' WHERE id = ? AND status = '待确认'").run(id);
+    if (changed.changes !== 1) return NextResponse.json({ error: "工资单状态已变化，请刷新后重试" }, { status: 409 });
     logOperation(auth.name, "确认工资单", "payslip", String(id));
   } else {
     return NextResponse.json({ error: "未知操作" }, { status: 400 });

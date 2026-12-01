@@ -1,3 +1,4 @@
+import { refreshCommissionPayslips } from "./commission-payslips";
 import { getDb, logOperation } from "./db";
 import { commissionParticipantEnabled, commissionSubServices } from "./commission-settings";
 import { parseCommissionUnits } from "./commission-settings-values";
@@ -244,6 +245,7 @@ export function runCommissionCheck(now = Date.now(), actor = "系统"): { commis
       logOperation(actor, `自动${entry.type}返佣`, "commission", original.order_id, "检查到实收变化", "", JSON.stringify(entry), "返佣变动");
       if ((db.prepare("SELECT total_changes() AS n").get() as { n: number }).n === before) throw new Error("返佣操作记录保存失败");
     }
+    refreshCommissionPayslips(db);
     return result;
   }).immediate();
 }

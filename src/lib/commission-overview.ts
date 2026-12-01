@@ -1,3 +1,5 @@
+import { ledgerSql } from "./commission-ledger";
+import { commissionPayrollStatus, refreshCommissionPayslips } from "./commission-payslips";
 import { getDb, logOperation } from "./db";
 import { readCommissionSettings } from "./commission-settings";
 import { parseCommissionUnits } from "./commission-settings-values";
@@ -13,6 +15,7 @@ export type CommissionHistory = {
   actor: string; reason: string; created_at: string;
 };
 export type CommissionDetail = {
+  payroll_status: string; exchange_month: string;
   key: string; original_commission_id: number; order_id: string; employee_id: number; employee_name: string;
   currency: "CNY" | "THB"; received_cents: number; rate_units: number | null; commission_cents: number;
   record_type: "返佣" | "扣回" | "补回" | "手动调整"; month: string; created_at: string; deal_at: string | null;
@@ -26,22 +29,6 @@ export type CommissionReceiptReview = {
   balances: { employee_id: number; employee_name: string; currency: string; commission_cents: number }[];
 };
 export type CommissionOverview = ReturnType<typeof readCommissionOverview>;
-
-const ledgerSql = `WITH ledger AS (
-  SELECT 'r:' || id AS key, id AS original_commission_id, order_id, employee_id, employee_name,
-    currency, received_cents, rate_units, commission_cents, record_type, month, created_at, '' AS target_key
-    FROM commission_records WHERE status = '返佣'
-  UNION ALL SELECT 'a:' || id, original_commission_id, order_id, employee_id, employee_name,
-    currency, received_cents, rate_units, commission_cents, record_type, month, created_at, '' FROM commission_adjustments
-  UNION ALL SELECT 'm:' || id, original_commission_id, order_id, employee_id, employee_name,
-    currency, received_cents, rate_units, commission_cents, CASE WHEN record_type = '指定返佣' THEN '返佣' ELSE record_type END,
-    month, created_at, target_key FROM commission_manual_entries
-  UNION ALL SELECT 's:' || a.id, m.original_commission_id, a.order_id, a.employee_id, a.employee_name,
-    a.currency, a.received_cents, a.rate_units, a.commission_cents, a.record_type, a.month, a.created_at, ''
-    FROM commission_assigned_adjustments a JOIN commission_manual_entries m ON m.id = a.assigned_commission_id
-) SELECT l.*, COALESCE(o.customer_name, '订单已删除') AS customer_name,
-  r.business_type_name, r.sub_service_name, r.deal_at
-  FROM ledger l JOIN commission_records r ON r.id = l.original_commission_id LEFT JOIN orders o ON o.id = l.order_id`;
 
 function historyFor(key: string): CommissionHistory[] {
   return getDb().prepare(`SELECT m.id, m.employee_id, m.employee_name, m.commission_cents, p.actor, p.reason, m.created_at
@@ -57,7 +44,7 @@ function decorate(row: CommissionDetail): CommissionDetail {
     balances.set(h.employee_id, { amount: old + h.commission_cents, name: h.employee_name });
   }
   const owner = [...balances].find(([, b]) => b.amount !== 0)?.[0] ?? ownHistory.at(-1)?.employee_id ?? row.employee_id;
-  return { ...row, history, version: ownHistory.at(-1)?.id ?? 0,
+  return { ...row, payroll_status: commissionPayrollStatus(getDb(), row), history, version: ownHistory.at(-1)?.id ?? 0,
     effective_cents: [...balances.values()].reduce((sum, b) => sum + b.amount, 0),
     effective_employee_id: owner, effective_employee_name: balances.get(owner)?.name ?? row.employee_name };
 }
@@ -200,6 +187,7 @@ export function mutateCommission(body: Record<string, unknown>, actor: string, n
       for (const e of entries) insert.run(target.original_commission_id, target.order_id, target.key, requestKey, e.id, e.name, target.currency, target.received_cents, target.rate_units, e.amount, "手动调整", month, at);
       audit(actor, target.order_id, reason, { target: target.key, entries });
     }
+    refreshCommissionPayslips(db);
     return { ok: true, repeated: false };
   }).immediate();
 }

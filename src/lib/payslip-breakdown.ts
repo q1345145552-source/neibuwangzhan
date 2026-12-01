@@ -1,3 +1,5 @@
+import type { PayslipCommissionDetail } from "./commission-payslips";
+
 /** Pure presentation model shared by the detail view and Excel. Never recalculates stored pay. */
 export interface BreakdownPayslip {
   base_salary: number; diligence_bonus: number; skill_allowance: number;
@@ -30,6 +32,15 @@ export function buildPayslipBreakdown(p: BreakdownPayslip) {
   const sections: { title: string; lines: BreakdownLine[] }[] = [];
   sections.push({ title: "收入明细", lines: [...incomeFields.map(([label, key]) => ({ label, formula: "工资单金额", amount: numeric(p[key]) })),
     { label: "收入合计", formula: "底薪 + 勤奋奖 + 技能津贴 + 奖金 + 佣金 + 加班费 + 功过收入", amount: income }] });
+  if (Array.isArray(summary.commission_details)) {
+    const details = summary.commission_details as PayslipCommissionDetail[];
+    sections.push({ title: "返佣明细", lines: [
+      ...details.map(d => ({ label: `${d.order_id} · ${d.record_type}`,
+        formula: `${d.business_type_name}；币种 ${d.currency}；原始金额 ${money(d.commission_cents / 100)}；计入月份 ${d.month}；汇率月份 ${d.exchange_month}；${d.exchange_rate_units === null ? "待设汇率（暂不计入佣金）" : `汇率 ${d.exchange_rate_units / 10000}；换算后 ${money((d.thb_cents ?? 0) / 100)} THB`}`,
+        ...(d.thb_cents === null ? {} : { amount: d.thb_cents / 100 }) })),
+      { label: "佣金合计", formula: "逐笔换算四舍五入到分后合计；待设汇率的流水暂不计入", amount: numeric(p.commission) },
+    ] });
+  }
   const totalSalary = numeric(p.base_salary) + numeric(p.diligence_bonus) + numeric(p.skill_allowance);
   sections.push({ title: "计算基准", lines: hasSnapshot ? [
     { label: "总工资", formula: `底薪 + 勤奋奖 + 技能津贴 = ${money(c.total_salary)} 铢` },

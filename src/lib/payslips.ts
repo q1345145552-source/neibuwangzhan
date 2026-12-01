@@ -1,3 +1,4 @@
+import { refreshCommissionPayslips } from "./commission-payslips";
 /**
  * 工资单自动项计算与刷新的共享逻辑。
  * 生成工资单（POST /api/payslips）和工资设置保存后的草稿工资单自动刷新都复用这里，
@@ -170,7 +171,7 @@ export function computeDeductions(db: Db, name: string, month: string, totalSala
 /**
  * 刷新某员工某月的工资单自动项（底薪/勤奋奖/技能津贴 + 社保/迟到/事假/病假 + 考勤汇总）。
  * 只对「草稿」「打回」状态的工资单生效；待确认/已确认/已发放一律不动，保留原样。
- * 手动项（奖金/佣金/加班费/预扣税）不在此函数内更新，保持原值。
+ * 奖金/加班费/预扣税保持原值；2026-12起另外刷新佣金，之前月份的手填佣金保持原值。
  * @returns 是否真的刷新了（true = 存在草稿/打回工资单并已更新）
  */
 export function refreshPayslipAutoFields(db: Db, employeeId: number, month: string): boolean {
@@ -194,5 +195,6 @@ export function refreshPayslipAutoFields(db: Db, employeeId: number, month: stri
     `UPDATE payslips SET employee_name = ?, base_salary = ?, diligence_bonus = ?, skill_allowance = ?, social_security = ?, late_deduction = ?, personal_leave_deduction = ?, sick_leave_deduction = ?, absence_deduction = ?, summary = ? WHERE employee_id = ? AND month = ?`
   ).run(e.name, base, diligence, skill, ded.social, ded.late, ded.personalLeave, ded.sickLeave, ded.absenceDeduction, summary, employeeId, month);
 
+  if (month >= "2026-12") refreshCommissionPayslips(db, employeeId);
   return true;
 }

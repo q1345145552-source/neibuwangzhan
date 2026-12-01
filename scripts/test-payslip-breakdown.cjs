@@ -47,7 +47,7 @@ async function run() {
   // Salary settings may later change: export must use the slip, not current employee wages.
   h.native.prepare('UPDATE employees SET base_salary=99999 WHERE id=2').run();
   let actor={id:1,name:'老板',role:'admin'};
-  const route=load('src/app/api/payslips/export/route.ts',{'next/server':{NextResponse:Response},'@/lib/db':{getDb:()=>h.db},'@/lib/auth':{verifyAuth:async()=>actor},xlsx:XLSX,'@/lib/payslip-breakdown':breakdown});
+  const route=load('src/app/api/payslips/export/route.ts',{'@/lib/commission-payslips':{refreshCommissionPayslips(){throw Error('Legacy export must not refresh commissions');}},'next/server':{NextResponse:Response},'@/lib/db':{getDb:()=>h.db},'@/lib/auth':{verifyAuth:async()=>actor},xlsx:XLSX,'@/lib/payslip-breakdown':breakdown});
   const response=await route.GET(new Request('http://test/api/payslips/export?month=2026-10'));
   assert.equal(response.status,200);
   const wb=XLSX.read(Buffer.from(await response.arrayBuffer()),{type:'buffer'});
