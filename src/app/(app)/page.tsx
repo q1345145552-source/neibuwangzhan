@@ -7,6 +7,7 @@ import dynamic from "next/dynamic";
 import { cn } from "@/lib/utils";
 import { StatCard } from "@/components/dashboard/stat-card";
 import { TodoList } from "@/components/dashboard/todo-list";
+import { LineBindBanner } from "@/components/line-settings";
 import { fetchDashboardStats, fetchOrders, fetchAssignedSteps, fetchWithAuth, fetchBusinessTypes, orderStatusLabel, orderStatusClass } from "@/lib/api";
 import type { Order, BusinessType } from "@/lib/api";
 
@@ -115,6 +116,9 @@ export default function DashboardPage() {
           {loading ? "正在加载..." : `早上好，${user?.name || "用户"}。今天有 ${stats.today_todos} 件事等着你。`}
         </p>
       </div>
+
+      {/* 开通了 LINE 提醒但自己还没绑定时，提示去绑定（客户账号不显示） */}
+      <LineBindBanner />
 
       {/* 订单搜索 */}
       <div className="rounded-xl border border-[var(--border)] bg-[var(--card)] px-5 py-4">

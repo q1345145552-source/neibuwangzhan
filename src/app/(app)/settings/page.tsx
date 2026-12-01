@@ -9,6 +9,7 @@ import { cn, fileUrl } from "@/lib/utils";
 import { type Employee, fetchEmployees, createEmployee, updateEmployee, fetchOrderCustomerNames, fetchWithAuth } from "@/lib/api";
 import { useAuth } from "@/components/auth-provider";
 import { useRouter } from "next/navigation";
+import { LineAdminCard, LineBindCard } from "@/components/line-settings";
 
 export default function SettingsPage() {
   const { user, setUser, logout } = useAuth();
@@ -377,6 +378,10 @@ export default function SettingsPage() {
       </div>
 
       <div className="grid gap-8 lg:grid-cols-2">
+        {/* LINE 提醒：每个人绑定自己的；管理员另有配置卡 */}
+        <LineBindCard />
+        {isAdmin && <LineAdminCard />}
+
         {/* Employee management */}
         <div className="flex flex-col gap-4 rounded-xl border border-[var(--border)] bg-[var(--card)] p-6">
           <div className="flex items-center justify-between">
