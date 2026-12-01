@@ -25,9 +25,11 @@ function order(id, options = {}) {
     .run(id, o.owner, o.total, o.currency, o.status, o.source);
 }
 function receipt(id, amount, options = {}) {
+  // 老板于2026-12-02改规则：按录入时间判断成交及实收时间范围，核对时间单独保存。
   const r = { type: 'income', currency: 'CNY', status: 'paid', at, ...options };
-  return Number(db.prepare('INSERT INTO finances(order_id,type,amount,currency,status,verify_at,verify_by) VALUES (?,?,?,?,?,?,\'检查管理员\')')
-    .run(id, r.type, amount, r.currency, r.status, r.at).lastInsertRowid);
+  const createdAt = options.createdAt ?? (r.at || at);
+  return Number(db.prepare('INSERT INTO finances(order_id,type,amount,currency,status,created_at,verify_at,verify_by) VALUES (?,?,?,?,?,?,?,\'检查管理员\')')
+    .run(id, r.type, amount, r.currency, r.status, createdAt, r.at).lastInsertRowid);
 }
 function website(id, currency = 'CNY') {
   order(id, { source: 'storefront', currency });
@@ -177,9 +179,9 @@ async function main() {
   group('缺失/损坏源数据不猜测，修复后再算；网站非已付款仍按0', () => {
     order('INVALID'); const finance = receipt('INVALID', 10000); check();
     const report = console.error; console.error = () => {};
-    try { db.prepare("UPDATE finances SET amount=6000,verify_at='invalid' WHERE id=?").run(finance); check(); assert.equal(changes('INVALID').length, 0); }
+    try { db.prepare("UPDATE finances SET amount=6000,created_at='invalid' WHERE id=?").run(finance); check(); assert.equal(changes('INVALID').length, 0); }
     finally { console.error = report; }
-    db.prepare('UPDATE finances SET verify_at=? WHERE id=?').run(at, finance); check(); assertChange('INVALID', 0, -20000, '扣回');
+    db.prepare('UPDATE finances SET created_at=? WHERE id=?').run(at, finance); check(); assertChange('INVALID', 0, -20000, '扣回');
     website('INVALID-WEB'); check();
     db.prepare("UPDATE sync_orders SET financial_json='{' WHERE source_order_no='SRC-INVALID-WEB'").run(); check(); assert.equal(changes('INVALID-WEB').length, 0);
     db.prepare("UPDATE sync_orders SET financial_json='{\"billingStatus\":\"unpaid\"}' WHERE source_order_no='SRC-INVALID-WEB'").run(); check(); assert.equal(balance('INVALID-WEB'), 0);

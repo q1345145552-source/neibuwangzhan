@@ -23,7 +23,7 @@ const order = (id, options = {}) => {
 };
 const receipt = (id, amount, options = {}) => {
   const r = { currency: 'CNY', status: 'paid', type: 'income', ...options };
-  db.prepare("INSERT INTO finances(order_id,type,amount,currency,status,verify_at) VALUES (?,?,?,?,?,'2026-12-01T02:00:00Z')").run(id,r.type,amount,r.currency,r.status);
+  db.prepare("INSERT INTO finances(order_id,type,amount,currency,status,created_at,verify_at) VALUES (?,?,?,?,?,'2026-12-01T01:00:00Z','2026-12-01T02:00:00Z')").run(id,r.type,amount,r.currency,r.status);
 };
 let sequence = 0, groups = 0;
 const manual = (body, date = '2027-01-10T00:00:00Z') => mutate({ ...body, requestKey: 'mine-request-'+(++sequence).toString().padStart(8,'0'), reason: '绝密员工乙转给私密管理员的私密原因' }, '私密管理员', Date.parse(date));

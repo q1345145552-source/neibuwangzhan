@@ -26,7 +26,7 @@ const admin = add('工资管理员', 'admin'), employee = add('工资员工甲')
 db.prepare("INSERT INTO commission_rates VALUES (1,'',500)").run();
 const order = (id, currency, owner, amount, at = '2026-12-01 02:00:00') => {
   db.prepare("INSERT INTO orders(id,customer_name,business_type_id,responsible_person,total_amount,currency,status) VALUES (?,'工资隔离客户',1,?,?,?,'进行中')").run(id, owner, amount, currency);
-  db.prepare("INSERT INTO finances(order_id,type,amount,currency,status,verify_at) VALUES (?,'income',?,?,'paid',?)").run(id, amount, currency, at);
+  db.prepare("INSERT INTO finances(order_id,type,amount,currency,status,created_at,verify_at) VALUES (?,'income',?,?,'paid',?,?)").run(id, amount, currency, at, at);
 };
 const slip = (id = employee, month = '2026-12') => db.prepare('SELECT * FROM payslips WHERE employee_id=? AND month=?').get(id, month);
 const details = p => JSON.parse(p.summary).commission_details;

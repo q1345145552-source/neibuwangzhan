@@ -10,7 +10,7 @@ type Order = {
   id: string; business_type_id: number; business_type_name: string; sub_service_type: string | null;
   responsible_person: string | null; total_amount: number; currency: "CNY" | "THB"; source_system: string | null;
 };
-type Receipt = { id: number; amount: number; currency: string; verify_at: string };
+type Receipt = { id: number; amount: number; currency: string; verify_at: string; created_at: string };
 type Employee = { id: number; name: string; role: string; status: string; enabled: number | null };
 type Deal = { at: number | null; eventAt: number; cents: number; currency: string; owner: string; ownerKnown: boolean; mismatch: boolean; beforeStart?: boolean };
 type OriginalCommission = {
@@ -66,9 +66,10 @@ export function runCommissionCheck(now = Date.now(), actor = "系统"): { commis
     }
 
     function internalReceipts(orderId: string) {
-      const receipts = (db.prepare(`SELECT id, amount, currency, verify_at FROM finances
-        WHERE order_id = ? AND type = 'income' AND status = 'paid' ORDER BY julianday(verify_at), id`).all(orderId) as Receipt[])
-        .map(r => ({ ...r, at: utcMillis(r.verify_at), cents: parseCommissionUnits(r.amount, 2, Number.MAX_SAFE_INTEGER) }));
+      // 老板于 2026-12-02 改定：到账资格仍看核对结果，成交顺序和时间改看收款录入时间。
+      const receipts = (db.prepare(`SELECT id, amount, currency, verify_at, created_at FROM finances
+        WHERE order_id = ? AND type = 'income' AND status = 'paid' ORDER BY julianday(created_at), id`).all(orderId) as Receipt[])
+        .map(r => ({ ...r, at: utcMillis(r.created_at), cents: parseCommissionUnits(r.amount, 2, Number.MAX_SAFE_INTEGER) }));
       // 损坏的历史时间/金额不猜测，留下日志，修复源数据后下一轮可重新判断。
       if (receipts.some(r => !Number.isFinite(r.at) || r.cents === undefined)) {
         console.error(`[commissions] 订单 ${orderId} 的已到账收入时间或金额无效，跳过本次返佣计算`);
@@ -93,11 +94,12 @@ export function runCommissionCheck(now = Date.now(), actor = "系统"): { commis
       if (!completing && !mismatches.length) return null;
       const event = completing ?? mismatches.find(r => r.at >= START_AT) ?? mismatches[0];
       const owner = receiptOwner(event, order);
-      // 上线前已到账的单没有快照；仅在成交后没有可能改负责人的记录时信任当前负责人。
-      const ownerKnown = owner !== undefined || !db.prepare(`SELECT 1 FROM audit_logs
+      // 负责人仍取核对到账时快照；即使有快照，录入后有可能改负责人的记录也须人工确认。
+      // 上线前已到账的单没有快照，仅在没有此类记录时信任当前负责人。
+      const ownerKnown = !db.prepare(`SELECT 1 FROM audit_logs
         WHERE target_type = 'order' AND target_id = ? AND julianday(created_at) > julianday(?)
         AND (action = '待分类改派' OR (action = '修改订单' AND instr(detail, 'responsible_person') > 0)) LIMIT 1`)
-        .get(order.id, event.verify_at);
+        .get(order.id, event.created_at);
       return {
         at: completing?.at ?? null, eventAt: event.at,
         cents: received >= BigInt(total) ? total : Number(received), currency: order.currency,

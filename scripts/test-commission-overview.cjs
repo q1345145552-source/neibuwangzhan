@@ -22,7 +22,7 @@ db.prepare('INSERT INTO commission_participants VALUES (?,0)').run(disabled);
 db.prepare("INSERT INTO commission_rates VALUES (1,'',500)").run();
 const order = (id, currency = 'CNY', owner = '返佣员工甲', received = 10000) => {
   db.prepare("INSERT INTO orders(id,customer_name,business_type_id,responsible_person,total_amount,currency,status,source_system) VALUES (?,'总览隔离客户',1,?,10000,?,'进行中','')").run(id, owner, currency);
-  db.prepare("INSERT INTO finances(order_id,type,amount,currency,status,verify_at) VALUES (?,'income',?,?,'paid','2026-12-01 02:00:00')").run(id, received, currency);
+  db.prepare("INSERT INTO finances(order_id,type,amount,currency,status,created_at,verify_at) VALUES (?,'income',?,?,'paid','2026-12-01 02:00:00','2026-12-01 02:00:00')").run(id, received, currency);
 };
 for (const [id, cur, owner] of [['CNY', 'CNY', '返佣员工甲'], ['THB', 'THB', '返佣员工甲'], ['TRANSFER', 'CNY', '返佣员工甲'], ['PENDING', 'CNY', ''], ['DECLINE', 'THB', ''], ['RACE', 'CNY', ''], ['ROLLBACK', 'CNY', '']]) order(id, cur, owner);
 check(Date.parse('2026-12-02T00:00:00Z'));
@@ -162,7 +162,7 @@ async function main() {
     const automatic = () => [rows('commission_adjustments'), rows('commission_assigned_adjustments')];
     function splitOrder(id, owner = '返佣员工甲') {
       order(id, 'CNY', owner, 6000);
-      db.prepare("INSERT INTO finances(order_id,type,amount,currency,status,verify_at) VALUES (?,'income',4000,'CNY','paid','2026-12-01 03:00:00')").run(id);
+      db.prepare("INSERT INTO finances(order_id,type,amount,currency,status,created_at,verify_at) VALUES (?,'income',4000,'CNY','paid','2026-12-01 03:00:00','2026-12-01 03:00:00')").run(id);
       check(now);
     }
     function target(id) { return orderDetails(id).find(r => r.record_type === '返佣'); }
@@ -197,7 +197,7 @@ async function main() {
       assert(rows('audit_logs').some(r => r.target_type === 'commission' && r.target_id === 'REVIEW-TRANSFER' && r.actor === '总览管理员' && r.detail === body.reason));
     });
     await group('修复3：补付4000时独立三进程检查，只新增一条+200，之前已处理的记录保留', async () => {
-      db.prepare("INSERT INTO finances(order_id,type,amount,currency,status,verify_at) VALUES ('REVIEW-TRANSFER','income',4000,'CNY','paid','2026-12-31 16:00:00')").run();
+      db.prepare("INSERT INTO finances(order_id,type,amount,currency,status,created_at,verify_at) VALUES ('REVIEW-TRANSFER','income',4000,'CNY','paid','2026-12-31 16:00:00','2026-12-31 16:00:00')").run();
       const before = automatic(), cp = require('node:child_process');
       const spawn = () => new Promise((resolve, reject) => cp.execFile(process.execPath, [__filename, '--check-worker', process.env.DB_PATH], { timeout: 30000 }, e => e ? reject(e) : resolve()));
       await Promise.all([spawn(), spawn(), spawn()]); check(now);

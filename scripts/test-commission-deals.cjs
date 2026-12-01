@@ -28,8 +28,10 @@ function order(id, options = {}) {
   return id;
 }
 function receipt(id, amount, options = {}) {
+  // 老板于 2026-12-02 改定：成交时间按录入时间；两种时间分别指定，避免依赖测试运行日期。
   const r = { status: 'paid', currency: 'CNY', type: 'income', at: second, ...options };
-  return Number(db.prepare('INSERT INTO finances(order_id,type,amount,currency,status,verify_at,verify_by) VALUES (?,?,?,?,?,?,?)').run(id, r.type, amount, r.currency, r.status, r.at, '返佣管理员').lastInsertRowid);
+  const createdAt = options.createdAt ?? (r.at || second);
+  return Number(db.prepare('INSERT INTO finances(order_id,type,amount,currency,status,created_at,verify_at,verify_by) VALUES (?,?,?,?,?,?,?,?)').run(id, r.type, amount, r.currency, r.status, createdAt, r.at, '返佣管理员').lastInsertRowid);
 }
 function website(id, paid = true, options = {}) {
   order(id, { source: 'storefront', total: 123, ...options });
@@ -63,8 +65,8 @@ async function main() {
     for (const total of [0, -1]) { order('T02-' + total, { total }); receipt('T02-' + total, 10000); }
     assert.deepEqual(check(), { commissions: 0, pending: 0 });
   });
-  group('03 12000 超收封顶 10000；按核对时间排序而非录入顺序，首次够数的一笔是成交时间', () => {
-    order('T03'); receipt('T03', 6000, { at: '2026-12-01T03:00:00+00:00' }); receipt('T03', 6000, { at: first }); receipt('T03', 10, { at: '2026-12-01 04:00:00' });
+  group('03 老板2026年12月2日改规则：12000超收封顶10000；按录入时间排序，首次够数的一笔为成交时间', () => {
+    order('T03'); receipt('T03', 6000, { createdAt: '2026-12-01T03:00:00+00:00', at: first }); receipt('T03', 6000, { createdAt: first, at: '2026-12-02 03:00:00' }); receipt('T03', 10, { createdAt: '2026-12-01 04:00:00', at: second });
     check(); assert.equal(entry('T03').received_cents, 1000000); assert.equal(entry('T03').commission_cents, 50000); assert.equal(entry('T03').deal_at, '2026-12-01T03:00:00.000Z');
   });
   group('04 泰铢单人民币到账进入待处理；同币种已经付清但另有异币种到账也待处理；未到账异币种不拦截', () => {
