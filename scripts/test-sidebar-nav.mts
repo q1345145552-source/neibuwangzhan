@@ -2,10 +2,11 @@
  * 左边菜单重新分组（2026-11-03）：只挪位置，名字、地址、谁能看到都不能变。
  * 下面 OLD_* 是改之前 sidebar.tsx 里的清单和过滤规则，拿它逐个角色对照。
  * 只有「代理记账」是同一批新加的，所以写在 OLD_INTERNAL 和 OLD_ADMIN_ONLY 里：菜单和代理记账功能要一起上线。
- * Run (from this repo): node --import <tsx loader> scripts/test-sidebar-nav.mts
+ * Run: ~/.local/node24/bin/node scripts/test-sidebar-nav.mts
  */
 import assert from 'node:assert/strict';
-import { BOTTOM_NAV, NAV_GROUPS, TOP_NAV, groupKeyOf, groupsForRole, navForRole } from '../src/components/sidebar-nav';
+import { createRequire } from 'node:module';
+const { BOTTOM_NAV, NAV_GROUPS, TOP_NAV, groupKeyOf, groupsForRole, navForRole } = createRequire(import.meta.url)('../src/components/sidebar-nav.ts') as typeof import('../src/components/sidebar-nav');
 
 const OLD_NAVIGATION: [string, string][] = [['老板今日', '/boss-today'], ['全局搜索', '/search'], ['公司档案', '/company-archives'], ['我的文件夹', '/my-folder'], ['仪表盘', '/'], ['数据总览', '/visualization'], ['监督看板', '/boss-supervision'], ['我的待办', '/todos'], ['工单', '/issues'], ['我的项目', '/projects'], ['员工动态', '/activity'], ['消息', '/messages'], ['消息中心', '/notifications'], ['老板通知', '/announcements'], ['通知/规则', '/notice-rules'], ['规则库', '/rules'], ['工作记录', '/work-reports'], ['会议记录', '/meetings'], ['资产台账', '/assets'], ['想法记录', '/ideas']];
 const OLD_BUSINESS: [string, string][] = [['订单管理', '/orders'], ['待分类（待领取）', '/orders/unclassified'], ['公司注册', '/company-registration'], ['工作签证', '/work-visa'], ['社保开户', '/social-security'], ['商标', '/trademark'], ['FDA认证', '/fda-certification'], ['TISI', '/tisi'], ['DLD', '/dld'], ['清关', '/customs-clearance'], ['地址认证', '/address-certification'], ['Mall开店', '/mall-store'], ['店铺管理', '/internal/shopee'], ['NBTC', '/nbtc']];
@@ -28,19 +29,27 @@ function newVisible(role: string | undefined, agencyEnabled: boolean): string[] 
 }
 
 for (const role of ['admin', 'employee', 'client', undefined]) for (const agency of [true, false]) {
-  assert.deepEqual(newVisible(role, agency), oldVisible(role, agency), `${role} agency=${agency}`);
+  const expected = [...oldVisible(role, agency), ...(role === 'admin' ? ['返佣设置 /internal/commission-settings'] : [])].sort();
+  assert.deepEqual(newVisible(role, agency), expected, `${role} agency=${agency}`);
 }
-assert.equal(newVisible('admin', true).length, 58, '一项不多一项不少');
-assert.equal(new Set(newVisible('admin', true)).size, 58, '没有重复');
+assert.equal(newVisible('admin', true).length, 59, '只多返佣设置这一项');
+assert.equal(new Set(newVisible('admin', true)).size, 59, '没有重复');
 
-const storefront = NAV_GROUPS.find(g => g.key === 'storefront');
-assert.ok(storefront && storefront.defaultOpen && NAV_GROUPS[0] === storefront, '业务系统是第一组，默认展开');
-assert.deepEqual(storefront.items.map(i => i.name), ['订单管理', '待分类（待领取）', '客户评价', '代理记账', '流程设置', '办理月报']);
-assert.deepEqual(groupsForRole('employee', true).find(g => g.key === 'storefront')?.items.map(i => i.name), ['订单管理', '待分类（待领取）', '客户评价'], '员工看不到代理记账');
-assert.deepEqual(groupsForRole('client', true).find(g => g.key === 'storefront')?.items.map(i => i.name), ['订单管理', '待分类（待领取）']);
-assert.equal(NAV_GROUPS.filter(g => g.defaultOpen).length, 1, '其他分组默认收起');
+// 当前工作区已经恢复原分组；按开工前的位置断言，只在内部管理末尾增加一项。
+assert.deepEqual(NAV_GROUPS.map(g => [g.key, g.label, g.items.map(i => i.name)]), [
+  ['tax', '税务', ['VAT申报', '预扣税申报', '代理记账']],
+  ['customers', '客户', ['客户管理', '问题跟踪', '客户评价']],
+  ['business', '业务线', OLD_BUSINESS.map(([name]) => name)],
+  ['agency', '机构', OLD_AGENCY.map(([name]) => name)],
+  ['logistics', '物流', OLD_LOGISTICS.map(([name]) => name)],
+  ['internal', '内部管理', [...OLD_INTERNAL.filter(([name]) => name !== '代理记账').map(([name]) => name), '返佣设置']],
+  ['tools', '工具', OLD_UTILITY.map(([name]) => name)],
+]);
+assert.deepEqual(TOP_NAV.map(i => [i.name, i.href]), OLD_NAVIGATION);
+assert.equal(NAV_GROUPS.filter(g => g.defaultOpen).length, 0, '原有分组默认收起');
+for (const role of ['employee', 'client', undefined]) assert(!newVisible(role, true).some(i => i.startsWith('返佣设置 ')));
 
-for (const [path, key] of [['/orders', 'storefront'], ['/orders/ORD1', 'storefront'], ['/orders/unclassified', 'storefront'], ['/agent-rebates', 'storefront'], ['/internal/handling-report', 'storefront'], ['/company-registration', 'business'], ['/internal', 'internal'], ['/internal/leave', 'internal'], ['/internal/weekly-report', 'work'], ['/internal/payslips', 'internal'], ['/agency/factories', 'agency'], ['/agency/factories/3', 'agency'], ['/vat/3', 'finance'], ['/agency/contracts', 'agency'], ['/logistics/scripts', 'logistics'], ['/', null], ['/settings', null]] as const) {
+for (const [path, key] of [['/orders', 'business'], ['/orders/ORD1', 'business'], ['/orders/unclassified', 'business'], ['/agent-rebates', 'tax'], ['/internal/handling-report', 'internal'], ['/internal/commission-settings', 'internal'], ['/company-registration', 'business'], ['/internal', 'internal'], ['/internal/leave', 'internal'], ['/internal/weekly-report', 'internal'], ['/internal/payslips', 'internal'], ['/agency/factories', 'agency'], ['/agency/factories/3', 'agency'], ['/vat/3', 'tax'], ['/agency/contracts', 'agency'], ['/logistics/scripts', 'logistics'], ['/', null], ['/settings', 'tools']] as const) {
   assert.equal(groupKeyOf(path), key, path);
 }
 console.log('ALL PASS');
