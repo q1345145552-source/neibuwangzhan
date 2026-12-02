@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/* eslint-disable @typescript-eslint/no-require-imports -- 隔离 CommonJS 回归脚本使用 Node 原生 require。 */
 // Actual handlers with isolated query objects only; no driver, real data or network.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),ts=require('typescript');
 const {createTaskHarness}=require('./test-chat-task-message.cjs'),root=path.resolve(__dirname,'..');
@@ -37,6 +38,8 @@ function createManualHarness(){
  };}};
  const owned=load('src/lib/chat-todo-issue-card.ts');
  const deps={'next/server':{NextResponse:{json:(b,i)=>Response.json(b,i)}},'@/lib/auth':{verifyAuth:async()=>actor,isStaff:a=>['admin','employee'].includes(a.role)},'@/lib/db':{getDb:()=>{dbCalls++;return db;},logOperation(){throw Error('Business writes forbidden');}},'@/lib/req':{readJson:r=>r.json()},'@/lib/chat-todo-issue-card':owned,'@/lib/todo-translation':load('src/lib/todo-translation.ts',{'node:crypto':require('node:crypto')}),'@/lib/chat-direct-message':load('src/lib/chat-direct-message.ts'),'@/lib/announcement-overdue':{syncAnnouncementOverdueTodos(){syncCalls++;}}};
+ // 老板 2026 年 12 月 2 日定：此聊天用例的合成关联按已授权处理，真实越权由test-commission-13覆盖。
+ Object.assign(deps,require('./commission-13-harness.cjs').orderEntryDependencies(load,{canViewOrder:()=>true,orderAccessResponse:()=>null}));
  for(const name of ['leave','attendance','notice','report','meeting'])deps['@/lib/chat-'+name+'-card']=load('src/lib/chat-'+name+'-card.ts',name==='meeting'?{'./meeting-todos':load('src/lib/meeting-todos.ts',{'./boss-submissions':{}})}:{});
  const routes=Object.fromEntries(Object.entries({direct:'chat',group:'chat/group-messages',todos:'todos',issues:'issues'}).map(([k,p])=>[k,load('src/app/api/'+p+'/route.ts',deps)]));
  return{base,db,reads,members,extraWrites,owned,get dbCalls(){return dbCalls;},get syncCalls(){return syncCalls;},get actor(){return actor;},setActor(a){actor=a;base.setActor(a);},state(){return JSON.stringify({messages:base.messages,conversations:base.conversations,reads:[...reads].sort(),extraWrites,writes:base.writes});},

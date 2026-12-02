@@ -1,0 +1,1263 @@
+{
+  "policy": "老板2026年12月2日第13轮；只调用第11/12轮共用判断",
+  "apis": [
+    {
+      "api": "/api/activity/stats",
+      "methods": [
+        "GET"
+      ],
+      "source": "src/app/api/activity/stats/route.ts",
+      "route_file_changed": false,
+      "result": "原接口管理员专用；员工在读取业务数据前403，保持管理员原样。"
+    },
+    {
+      "api": "/api/agents",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "source": "src/app/api/agents/route.ts",
+      "route_file_changed": false,
+      "result": "本轮明确不改返佣和工资单；原有本人ID隔离或管理员专用权限保留。"
+    },
+    {
+      "api": "/api/agents/[id]",
+      "methods": [
+        "PATCH"
+      ],
+      "source": "src/app/api/agents/[id]/route.ts",
+      "route_file_changed": false,
+      "result": "本轮明确不改返佣和工资单；原有本人ID隔离或管理员专用权限保留。"
+    },
+    {
+      "api": "/api/agents/options",
+      "methods": [
+        "GET"
+      ],
+      "source": "src/app/api/agents/options/route.ts",
+      "route_file_changed": false,
+      "result": "本轮明确不改返佣和工资单；原有本人ID隔离或管理员专用权限保留。"
+    },
+    {
+      "api": "/api/audit-logs",
+      "methods": [
+        "GET"
+      ],
+      "source": "src/app/api/audit-logs/route.ts",
+      "route_file_changed": true,
+      "result": "员工历史订单/子记录重新核对看单权限；不能看钱时不返回财务日志或金额快照。"
+    },
+    {
+      "api": "/api/boss-supervision/overdue",
+      "methods": [
+        "GET"
+      ],
+      "source": "src/app/api/boss-supervision/overdue/route.ts",
+      "route_file_changed": false,
+      "result": "原接口管理员专用；员工在读取业务数据前403，保持管理员原样。"
+    },
+    {
+      "api": "/api/boss-supervision/pending",
+      "methods": [
+        "GET"
+      ],
+      "source": "src/app/api/boss-supervision/pending/route.ts",
+      "route_file_changed": false,
+      "result": "原接口管理员专用；员工在读取业务数据前403，保持管理员原样。"
+    },
+    {
+      "api": "/api/boss-today",
+      "methods": [
+        "GET"
+      ],
+      "source": "src/app/api/boss-today/route.ts",
+      "route_file_changed": false,
+      "result": "原接口管理员专用；员工在读取业务数据前403，保持管理员原样。"
+    },
+    {
+      "api": "/api/chat",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "source": "src/app/api/chat/route.ts",
+      "route_file_changed": false,
+      "result": "按本人会话权限返回历史卡片；按本轮明确要求照常显示/发送。服务端卡片只生成标题/客户名，无金额，点击复用订单详情拒绝。"
+    },
+    {
+      "api": "/api/chat/group-messages",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "source": "src/app/api/chat/group-messages/route.ts",
+      "route_file_changed": false,
+      "result": "同私聊，群成员权限和卡片发送原样保留，订单卡片不含金额。"
+    },
+    {
+      "api": "/api/chat/groups",
+      "methods": [
+        "GET",
+        "POST",
+        "PATCH"
+      ],
+      "source": "src/app/api/chat/groups/route.ts",
+      "route_file_changed": false,
+      "result": "本人群会话预览；按聊天历史例外保留。"
+    },
+    {
+      "api": "/api/chat/monitor",
+      "methods": [
+        "GET"
+      ],
+      "source": "src/app/api/chat/monitor/route.ts",
+      "route_file_changed": false,
+      "result": "原接口管理员专用；员工在读取业务数据前403，保持管理员原样。"
+    },
+    {
+      "api": "/api/chat/search",
+      "methods": [
+        "GET"
+      ],
+      "source": "src/app/api/chat/search/route.ts",
+      "route_file_changed": false,
+      "result": "只搜本人会话历史，订单卡片快照按本轮明确例外保留，不新增金额。"
+    },
+    {
+      "api": "/api/chat/summary",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "source": "src/app/api/chat/summary/route.ts",
+      "route_file_changed": false,
+      "result": "本人会话的已写总结，按会话权限；不查询订单资料或收款，不修改已写消息。"
+    },
+    {
+      "api": "/api/chat/summary/board",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "source": "src/app/api/chat/summary/board/route.ts",
+      "route_file_changed": false,
+      "result": "原接口管理员专用；员工在读取业务数据前403，保持管理员原样。"
+    },
+    {
+      "api": "/api/chat/summary/employee",
+      "methods": [
+        "POST"
+      ],
+      "source": "src/app/api/chat/summary/employee/route.ts",
+      "route_file_changed": false,
+      "result": "原接口管理员专用；员工在读取业务数据前403，保持管理员原样。"
+    },
+    {
+      "api": "/api/chat/translate",
+      "methods": [
+        "POST"
+      ],
+      "source": "src/app/api/chat/translate/route.ts",
+      "route_file_changed": false,
+      "result": "本人可见消息的翻译，不查询订单资料或收款，不修改历史订单卡片。"
+    },
+    {
+      "api": "/api/client-feedback/public",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "source": "src/app/api/client-feedback/public/route.ts",
+      "route_file_changed": false,
+      "result": "持有效反馈令牌访问的客户反馈专用入口，员工登录身份不能查询任意订单；本轮不改客户能力。"
+    },
+    {
+      "api": "/api/commerce/orders",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "source": "src/app/api/commerce/orders/route.ts",
+      "route_file_changed": true,
+      "result": "GET父购买单须含可见办理单；只返可见子单，部分可见或经办时去掉整笔账单/金额；POST客户建单分支不变。"
+    },
+    {
+      "api": "/api/commerce/orders/[id]",
+      "methods": [
+        "GET"
+      ],
+      "source": "src/app/api/commerce/orders/[id]/route.ts",
+      "route_file_changed": true,
+      "result": "GET先检查可见办理单；部分可见不返父账单和其他子单，逐子单脱敏金额；无权403统一文案。"
+    },
+    {
+      "api": "/api/commerce/orders/[id]/adjustments",
+      "methods": [
+        "POST"
+      ],
+      "source": "src/app/api/commerce/orders/[id]/adjustments/route.ts",
+      "route_file_changed": false,
+      "result": "原路由仅允许管理员或客户的收款/取消/减免/退款操作，员工不能访问；本轮不改。"
+    },
+    {
+      "api": "/api/commerce/orders/[id]/cancellations",
+      "methods": [
+        "POST"
+      ],
+      "source": "src/app/api/commerce/orders/[id]/cancellations/route.ts",
+      "route_file_changed": false,
+      "result": "原路由仅允许管理员或客户的收款/取消/减免/退款操作，员工不能访问；本轮不改。"
+    },
+    {
+      "api": "/api/commerce/orders/[id]/cancellations/[cancellationId]/decision",
+      "methods": [
+        "POST"
+      ],
+      "source": "src/app/api/commerce/orders/[id]/cancellations/[cancellationId]/decision/route.ts",
+      "route_file_changed": false,
+      "result": "原路由仅允许管理员或客户的收款/取消/减免/退款操作，员工不能访问；本轮不改。"
+    },
+    {
+      "api": "/api/commerce/orders/[id]/cancellations/[cancellationId]/withdraw",
+      "methods": [
+        "POST"
+      ],
+      "source": "src/app/api/commerce/orders/[id]/cancellations/[cancellationId]/withdraw/route.ts",
+      "route_file_changed": false,
+      "result": "原路由仅允许管理员或客户的收款/取消/减免/退款操作，员工不能访问；本轮不改。"
+    },
+    {
+      "api": "/api/commerce/orders/[id]/payment",
+      "methods": [
+        "POST"
+      ],
+      "source": "src/app/api/commerce/orders/[id]/payment/route.ts",
+      "route_file_changed": false,
+      "result": "原路由仅允许管理员或客户的收款/取消/减免/退款操作，员工不能访问；本轮不改。"
+    },
+    {
+      "api": "/api/commerce/orders/[id]/refunds",
+      "methods": [
+        "POST"
+      ],
+      "source": "src/app/api/commerce/orders/[id]/refunds/route.ts",
+      "route_file_changed": false,
+      "result": "原路由仅允许管理员或客户的收款/取消/减免/退款操作，员工不能访问；本轮不改。"
+    },
+    {
+      "api": "/api/commerce/orders/page",
+      "methods": [
+        "GET"
+      ],
+      "source": "src/app/api/commerce/orders/page/route.ts",
+      "route_file_changed": false,
+      "result": "同商城列表，SQL先过滤后分页/搜索；管理员客户原分页响应不变。"
+    },
+    {
+      "api": "/api/company-archives",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "source": "src/app/api/company-archives/route.ts",
+      "route_file_changed": false,
+      "result": "原有管理员/订单负责人限制比本轮看单范围更严格；不能访问别人订单的档案详情/文件，保持原编辑/删除/预览能力。选项单独已按共用范围处理。"
+    },
+    {
+      "api": "/api/company-archives/[id]",
+      "methods": [
+        "GET",
+        "PATCH",
+        "DELETE"
+      ],
+      "source": "src/app/api/company-archives/[id]/route.ts",
+      "route_file_changed": false,
+      "result": "原有管理员/订单负责人限制比本轮看单范围更严格；不能访问别人订单的档案详情/文件，保持原编辑/删除/预览能力。选项单独已按共用范围处理。"
+    },
+    {
+      "api": "/api/company-archives/[id]/files",
+      "methods": [
+        "GET"
+      ],
+      "source": "src/app/api/company-archives/[id]/files/route.ts",
+      "route_file_changed": false,
+      "result": "原有管理员/订单负责人限制比本轮看单范围更严格；不能访问别人订单的档案详情/文件，保持原编辑/删除/预览能力。选项单独已按共用范围处理。"
+    },
+    {
+      "api": "/api/company-archives/[id]/files/[fileId]",
+      "methods": [
+        "DELETE"
+      ],
+      "source": "src/app/api/company-archives/[id]/files/[fileId]/route.ts",
+      "route_file_changed": false,
+      "result": "原有管理员/订单负责人限制比本轮看单范围更严格；不能访问别人订单的档案详情/文件，保持原编辑/删除/预览能力。选项单独已按共用范围处理。"
+    },
+    {
+      "api": "/api/company-archives/[id]/files/[fileId]/preview",
+      "methods": [
+        "GET"
+      ],
+      "source": "src/app/api/company-archives/[id]/files/[fileId]/preview/route.ts",
+      "route_file_changed": false,
+      "result": "原有管理员/订单负责人限制比本轮看单范围更严格；不能访问别人订单的档案详情/文件，保持原编辑/删除/预览能力。选项单独已按共用范围处理。"
+    },
+    {
+      "api": "/api/company-archives/options",
+      "methods": [
+        "GET"
+      ],
+      "source": "src/app/api/company-archives/options/route.ts",
+      "route_file_changed": true,
+      "result": "注册订单下拉调用共用范围；经办人/收款人可选，不泄露别人的订单。原档案编辑权限不扩大。"
+    },
+    {
+      "api": "/api/customer-ratings",
+      "methods": [
+        "GET"
+      ],
+      "source": "src/app/api/customer-ratings/route.ts",
+      "route_file_changed": true,
+      "result": "保持只看评到自己，同时校验当前内部订单范围，不能由旧评价读到已转派订单。"
+    },
+    {
+      "api": "/api/customer-ratings/gifts",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "source": "src/app/api/customer-ratings/gifts/route.ts",
+      "route_file_changed": true,
+      "result": "只列含可见办理单的赠礼；关联跳转和评价数只算可见单；写操作也校验源单的可见办理单。"
+    },
+    {
+      "api": "/api/customers",
+      "methods": [
+        "GET",
+        "POST",
+        "PATCH",
+        "DELETE"
+      ],
+      "source": "src/app/api/customers/route.ts",
+      "route_file_changed": true,
+      "result": "GET订单数按可看单范围、成交额按可看钱范围；沉睡成交分组同范围；POST/PATCH回包去掉全客户存储总额。其他动作原样。"
+    },
+    {
+      "api": "/api/customers/[id]",
+      "methods": [
+        "GET"
+      ],
+      "source": "src/app/api/customers/[id]/route.ts",
+      "route_file_changed": true,
+      "result": "GET成交额、订单数使用同一可见范围。订单列表仍取已在第11/12轮收紧的/api/orders。"
+    },
+    {
+      "api": "/api/dashboard/stats",
+      "methods": [
+        "GET"
+      ],
+      "source": "src/app/api/dashboard/stats/route.ts",
+      "route_file_changed": true,
+      "result": "订单数量按员工可看单范围；本人待办源同样收紧；无金额字段。"
+    },
+    {
+      "api": "/api/documents",
+      "methods": [
+        "GET",
+        "POST",
+        "DELETE"
+      ],
+      "source": "src/app/api/documents/route.ts",
+      "route_file_changed": true,
+      "result": "GET过滤员工订单文件；POST/DELETE关联订单前调用共用判断。无订单归属的普通文档保持原规则。"
+    },
+    {
+      "api": "/api/external/orders",
+      "methods": [
+        "OPTIONS",
+        "GET"
+      ],
+      "source": "src/app/api/external/orders/route.ts",
+      "route_file_changed": false,
+      "result": "客户角色专用入口，员工角色被拒绝；保持客户账号范围和输出。"
+    },
+    {
+      "api": "/api/external/orders/[id]",
+      "methods": [
+        "OPTIONS",
+        "GET"
+      ],
+      "source": "src/app/api/external/orders/[id]/route.ts",
+      "route_file_changed": false,
+      "result": "客户角色专用入口，员工角色被拒绝；保持客户账号范围和输出。"
+    },
+    {
+      "api": "/api/files/[filename]",
+      "methods": [
+        "GET"
+      ],
+      "source": "src/app/api/files/[filename]/route.ts",
+      "route_file_changed": true,
+      "result": "下载前复用看单/看钱范围；订单文件、证书、备注链接、收入凭证均校验，包含旧URL和NULL边界。"
+    },
+    {
+      "api": "/api/finances",
+      "methods": [
+        "GET"
+      ],
+      "source": "src/app/api/finances/route.ts",
+      "route_file_changed": false,
+      "result": "第12轮已用orderMoneyScope过滤，员工只读可看钱订单；本轮未改。"
+    },
+    {
+      "api": "/api/finances/pending-verify-count",
+      "methods": [
+        "GET"
+      ],
+      "source": "src/app/api/finances/pending-verify-count/route.ts",
+      "route_file_changed": false,
+      "result": "第12轮已按可看钱订单过滤；本轮未改。"
+    },
+    {
+      "api": "/api/internal/client-feedback",
+      "methods": [
+        "POST",
+        "GET"
+      ],
+      "source": "src/app/api/internal/client-feedback/route.ts",
+      "route_file_changed": true,
+      "result": "单订单GET/POST共用权限拒绝；列表在SQL中按可见订单过滤。"
+    },
+    {
+      "api": "/api/internal/commission-settings",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "source": "src/app/api/internal/commission-settings/route.ts",
+      "route_file_changed": false,
+      "result": "本轮明确不改返佣和工资单；原有本人ID隔离或管理员专用权限保留。"
+    },
+    {
+      "api": "/api/internal/commission-settings/check",
+      "methods": [
+        "POST"
+      ],
+      "source": "src/app/api/internal/commission-settings/check/route.ts",
+      "route_file_changed": false,
+      "result": "本轮明确不改返佣和工资单；原有本人ID隔离或管理员专用权限保留。"
+    },
+    {
+      "api": "/api/internal/commissions",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "source": "src/app/api/internal/commissions/route.ts",
+      "route_file_changed": false,
+      "result": "本轮明确不改返佣和工资单；原有本人ID隔离或管理员专用权限保留。"
+    },
+    {
+      "api": "/api/internal/commissions/export",
+      "methods": [
+        "GET"
+      ],
+      "source": "src/app/api/internal/commissions/export/route.ts",
+      "route_file_changed": false,
+      "result": "本轮明确不改返佣和工资单；原有本人ID隔离或管理员专用权限保留。"
+    },
+    {
+      "api": "/api/internal/handling-report",
+      "methods": [
+        "GET"
+      ],
+      "source": "src/app/api/internal/handling-report/route.ts",
+      "route_file_changed": false,
+      "result": "原接口管理员专用；员工在读取业务数据前403，保持管理员原样。"
+    },
+    {
+      "api": "/api/internal/my-commissions",
+      "methods": [
+        "GET"
+      ],
+      "source": "src/app/api/internal/my-commissions/route.ts",
+      "route_file_changed": false,
+      "result": "本轮明确不改返佣和工资单；原有本人ID隔离或管理员专用权限保留。"
+    },
+    {
+      "api": "/api/internal/points",
+      "methods": [
+        "GET",
+        "POST",
+        "PATCH"
+      ],
+      "source": "src/app/api/internal/points/route.ts",
+      "route_file_changed": true,
+      "result": "记录仍按本人隔离，不能用employee参数读同事订单记录；ref_type=order只返可见订单。积分计算/工资/返佣不改。"
+    },
+    {
+      "api": "/api/internal/weekly-report",
+      "methods": [
+        "GET"
+      ],
+      "source": "src/app/api/internal/weekly-report/route.ts",
+      "route_file_changed": true,
+      "result": "员工仅自己的订单完成步骤、评估、合同、工单数字；多经办人输出只记本人。管理员原统计不变。"
+    },
+    {
+      "api": "/api/internal/workload",
+      "methods": [
+        "GET"
+      ],
+      "source": "src/app/api/internal/workload/route.ts",
+      "route_file_changed": true,
+      "result": "仅返回登录员工自己的数字；订单去重统计用共用范围和完整经办姓名。"
+    },
+    {
+      "api": "/api/internal/workload-details",
+      "methods": [
+        "GET"
+      ],
+      "source": "src/app/api/internal/workload-details/route.ts",
+      "route_file_changed": true,
+      "result": "禁止通过employee参数查同事；订单详情仅当前可见范围；原接口不含订单金额。"
+    },
+    {
+      "api": "/api/issues",
+      "methods": [
+        "GET",
+        "POST",
+        "PATCH",
+        "DELETE"
+      ],
+      "source": "src/app/api/issues/route.ts",
+      "route_file_changed": true,
+      "result": "GET/POST/PATCH响应隐藏不能看的结构化订单ref_id/ref_type；新增订单关联校验；不改工单本身的办理权限。"
+    },
+    {
+      "api": "/api/my-folder",
+      "methods": [
+        "GET",
+        "POST",
+        "DELETE"
+      ],
+      "source": "src/app/api/my-folder/route.ts",
+      "route_file_changed": false,
+      "result": "通过workspace-data按当前权限重算订单收藏与订单附件，不能用旧收藏绕过。原文件夹写入和个人备注不改。"
+    },
+    {
+      "api": "/api/notifications",
+      "methods": [
+        "GET",
+        "PATCH"
+      ],
+      "source": "src/app/api/notifications/route.ts",
+      "route_file_changed": true,
+      "result": "订单通知照常显示与发送；旧收入通知只在员工响应中换成不含金额正文；点开交给订单详情共用403。"
+    },
+    {
+      "api": "/api/orders",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "source": "src/app/api/orders/route.ts",
+      "route_file_changed": false,
+      "result": "第11/12轮已按共用看单范围SQL过滤且按看钱范围脱敏；本轮未改。"
+    },
+    {
+      "api": "/api/orders/[id]",
+      "methods": [
+        "GET",
+        "PATCH",
+        "DELETE"
+      ],
+      "source": "src/app/api/orders/[id]/route.ts",
+      "route_file_changed": false,
+      "result": "第11/12轮已共用看单403及金额脱敏；现有页面原样显示没有权限查看这张单；本轮未改。"
+    },
+    {
+      "api": "/api/orders/[id]/agent-rebate",
+      "methods": [
+        "GET",
+        "POST",
+        "PUT",
+        "DELETE"
+      ],
+      "source": "src/app/api/orders/[id]/agent-rebate/route.ts",
+      "route_file_changed": false,
+      "result": "第11轮所有方法已有orderAccessResponse；收款/账单/凭证等第12轮已有orderMoneyResponse或管理员限制。本轮逐项复核，不改共用判断及原行为。"
+    },
+    {
+      "api": "/api/orders/[id]/agent-rebate/paid",
+      "methods": [
+        "POST"
+      ],
+      "source": "src/app/api/orders/[id]/agent-rebate/paid/route.ts",
+      "route_file_changed": false,
+      "result": "第11轮所有方法已有orderAccessResponse；收款/账单/凭证等第12轮已有orderMoneyResponse或管理员限制。本轮逐项复核，不改共用判断及原行为。"
+    },
+    {
+      "api": "/api/orders/[id]/cancel-requests",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "source": "src/app/api/orders/[id]/cancel-requests/route.ts",
+      "route_file_changed": false,
+      "result": "第11轮所有方法已有orderAccessResponse；收款/账单/凭证等第12轮已有orderMoneyResponse或管理员限制。本轮逐项复核，不改共用判断及原行为。"
+    },
+    {
+      "api": "/api/orders/[id]/certificates",
+      "methods": [
+        "GET",
+        "POST",
+        "PATCH",
+        "DELETE"
+      ],
+      "source": "src/app/api/orders/[id]/certificates/route.ts",
+      "route_file_changed": false,
+      "result": "第11轮所有方法已有orderAccessResponse；收款/账单/凭证等第12轮已有orderMoneyResponse或管理员限制。本轮逐项复核，不改共用判断及原行为。"
+    },
+    {
+      "api": "/api/orders/[id]/confirm",
+      "methods": [
+        "POST"
+      ],
+      "source": "src/app/api/orders/[id]/confirm/route.ts",
+      "route_file_changed": false,
+      "result": "第11轮所有方法已有orderAccessResponse；收款/账单/凭证等第12轮已有orderMoneyResponse或管理员限制。本轮逐项复核，不改共用判断及原行为。"
+    },
+    {
+      "api": "/api/orders/[id]/documents",
+      "methods": [
+        "GET",
+        "POST",
+        "DELETE",
+        "PATCH"
+      ],
+      "source": "src/app/api/orders/[id]/documents/route.ts",
+      "route_file_changed": false,
+      "result": "第11轮所有方法已有orderAccessResponse；收款/账单/凭证等第12轮已有orderMoneyResponse或管理员限制。本轮逐项复核，不改共用判断及原行为。"
+    },
+    {
+      "api": "/api/orders/[id]/feedback-token",
+      "methods": [
+        "POST",
+        "GET"
+      ],
+      "source": "src/app/api/orders/[id]/feedback-token/route.ts",
+      "route_file_changed": false,
+      "result": "第11轮所有方法已有orderAccessResponse；收款/账单/凭证等第12轮已有orderMoneyResponse或管理员限制。本轮逐项复核，不改共用判断及原行为。"
+    },
+    {
+      "api": "/api/orders/[id]/finances",
+      "methods": [
+        "GET",
+        "POST",
+        "PATCH",
+        "DELETE"
+      ],
+      "source": "src/app/api/orders/[id]/finances/route.ts",
+      "route_file_changed": false,
+      "result": "第11轮所有方法已有orderAccessResponse；收款/账单/凭证等第12轮已有orderMoneyResponse或管理员限制。本轮逐项复核，不改共用判断及原行为。"
+    },
+    {
+      "api": "/api/orders/[id]/finances/verify",
+      "methods": [
+        "POST"
+      ],
+      "source": "src/app/api/orders/[id]/finances/verify/route.ts",
+      "route_file_changed": false,
+      "result": "第11轮所有方法已有orderAccessResponse；收款/账单/凭证等第12轮已有orderMoneyResponse或管理员限制。本轮逐项复核，不改共用判断及原行为。"
+    },
+    {
+      "api": "/api/orders/[id]/payment",
+      "methods": [
+        "GET"
+      ],
+      "source": "src/app/api/orders/[id]/payment/route.ts",
+      "route_file_changed": false,
+      "result": "第11轮所有方法已有orderAccessResponse；收款/账单/凭证等第12轮已有orderMoneyResponse或管理员限制。本轮逐项复核，不改共用判断及原行为。"
+    },
+    {
+      "api": "/api/orders/[id]/payment/confirm",
+      "methods": [
+        "POST"
+      ],
+      "source": "src/app/api/orders/[id]/payment/confirm/route.ts",
+      "route_file_changed": false,
+      "result": "第11轮所有方法已有orderAccessResponse；收款/账单/凭证等第12轮已有orderMoneyResponse或管理员限制。本轮逐项复核，不改共用判断及原行为。"
+    },
+    {
+      "api": "/api/orders/[id]/payment/receipts/[rid]",
+      "methods": [
+        "GET"
+      ],
+      "source": "src/app/api/orders/[id]/payment/receipts/[rid]/route.ts",
+      "route_file_changed": false,
+      "result": "第11轮所有方法已有orderAccessResponse；收款/账单/凭证等第12轮已有orderMoneyResponse或管理员限制。本轮逐项复核，不改共用判断及原行为。"
+    },
+    {
+      "api": "/api/orders/[id]/steps",
+      "methods": [
+        "PATCH"
+      ],
+      "source": "src/app/api/orders/[id]/steps/route.ts",
+      "route_file_changed": false,
+      "result": "第11轮所有方法已有orderAccessResponse；收款/账单/凭证等第12轮已有orderMoneyResponse或管理员限制。本轮逐项复核，不改共用判断及原行为。"
+    },
+    {
+      "api": "/api/orders/[id]/steps/[stepId]/documents",
+      "methods": [
+        "GET"
+      ],
+      "source": "src/app/api/orders/[id]/steps/[stepId]/documents/route.ts",
+      "route_file_changed": false,
+      "result": "第11轮所有方法已有orderAccessResponse；收款/账单/凭证等第12轮已有orderMoneyResponse或管理员限制。本轮逐项复核，不改共用判断及原行为。"
+    },
+    {
+      "api": "/api/orders/[id]/steps/[stepId]/documents/mark-uploaded",
+      "methods": [
+        "POST"
+      ],
+      "source": "src/app/api/orders/[id]/steps/[stepId]/documents/mark-uploaded/route.ts",
+      "route_file_changed": false,
+      "result": "第11轮所有方法已有orderAccessResponse；收款/账单/凭证等第12轮已有orderMoneyResponse或管理员限制。本轮逐项复核，不改共用判断及原行为。"
+    },
+    {
+      "api": "/api/orders/[id]/steps/[stepId]/notes",
+      "methods": [
+        "GET",
+        "POST",
+        "DELETE"
+      ],
+      "source": "src/app/api/orders/[id]/steps/[stepId]/notes/route.ts",
+      "route_file_changed": false,
+      "result": "第11轮所有方法已有orderAccessResponse；收款/账单/凭证等第12轮已有orderMoneyResponse或管理员限制。本轮逐项复核，不改共用判断及原行为。"
+    },
+    {
+      "api": "/api/orders/[id]/steps/details",
+      "methods": [
+        "GET"
+      ],
+      "source": "src/app/api/orders/[id]/steps/details/route.ts",
+      "route_file_changed": false,
+      "result": "第11轮所有方法已有orderAccessResponse；收款/账单/凭证等第12轮已有orderMoneyResponse或管理员限制。本轮逐项复核，不改共用判断及原行为。"
+    },
+    {
+      "api": "/api/orders/[id]/storefront-push",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "source": "src/app/api/orders/[id]/storefront-push/route.ts",
+      "route_file_changed": false,
+      "result": "第11轮所有方法已有orderAccessResponse；收款/账单/凭证等第12轮已有orderMoneyResponse或管理员限制。本轮逐项复核，不改共用判断及原行为。"
+    },
+    {
+      "api": "/api/orders/[id]/supplement-requests",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "source": "src/app/api/orders/[id]/supplement-requests/route.ts",
+      "route_file_changed": false,
+      "result": "第11轮所有方法已有orderAccessResponse；收款/账单/凭证等第12轮已有orderMoneyResponse或管理员限制。本轮逐项复核，不改共用判断及原行为。"
+    },
+    {
+      "api": "/api/orders/customer-check",
+      "methods": [
+        "GET"
+      ],
+      "source": "src/app/api/orders/customer-check/route.ts",
+      "route_file_changed": false,
+      "result": "只查询客户是否存在的布尔值，不查询订单、步骤、文件或收款；原逻辑保留。"
+    },
+    {
+      "api": "/api/orders/unclassified-count",
+      "methods": [
+        "GET"
+      ],
+      "source": "src/app/api/orders/unclassified-count/route.ts",
+      "route_file_changed": true,
+      "result": "角标增加共用订单范围，不能由业务线名误计其他不可见单。"
+    },
+    {
+      "api": "/api/payslips",
+      "methods": [
+        "GET",
+        "POST",
+        "PATCH",
+        "DELETE"
+      ],
+      "source": "src/app/api/payslips/route.ts",
+      "route_file_changed": false,
+      "result": "本轮明确不改返佣和工资单；原有本人ID隔离或管理员专用权限保留。"
+    },
+    {
+      "api": "/api/payslips/[id]",
+      "methods": [
+        "GET"
+      ],
+      "source": "src/app/api/payslips/[id]/route.ts",
+      "route_file_changed": false,
+      "result": "本轮明确不改返佣和工资单；原有本人ID隔离或管理员专用权限保留。"
+    },
+    {
+      "api": "/api/payslips/export",
+      "methods": [
+        "GET"
+      ],
+      "source": "src/app/api/payslips/export/route.ts",
+      "route_file_changed": false,
+      "result": "本轮明确不改返佣和工资单；原有本人ID隔离或管理员专用权限保留。"
+    },
+    {
+      "api": "/api/payslips/flow",
+      "methods": [
+        "POST"
+      ],
+      "source": "src/app/api/payslips/flow/route.ts",
+      "route_file_changed": false,
+      "result": "本轮明确不改返佣和工资单；原有本人ID隔离或管理员专用权限保留。"
+    },
+    {
+      "api": "/api/problems",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "source": "src/app/api/problems/route.ts",
+      "route_file_changed": true,
+      "result": "列表隐藏不能看的order_id，保留问题本身及办理权限。"
+    },
+    {
+      "api": "/api/problems/[id]",
+      "methods": [
+        "GET",
+        "PATCH",
+        "DELETE"
+      ],
+      "source": "src/app/api/problems/[id]/route.ts",
+      "route_file_changed": true,
+      "result": "GET/PATCH响应隐藏不能看的关联订单；修改关联前共用判断403；不改历史关联。"
+    },
+    {
+      "api": "/api/search",
+      "methods": [
+        "GET"
+      ],
+      "source": "src/app/api/search/route.ts",
+      "route_file_changed": false,
+      "result": "通过workspace-data统一过滤订单、文档、文件及日报结构化引用；原订单搜索投影不含金额。"
+    },
+    {
+      "api": "/api/steps/assigned",
+      "methods": [
+        "GET"
+      ],
+      "source": "src/app/api/steps/assigned/route.ts",
+      "route_file_changed": true,
+      "result": "员工参数只能为本人；我的环节用共用订单范围。管理员原参数和响应不变。"
+    },
+    {
+      "api": "/api/sync/agent-orders",
+      "methods": [
+        "GET"
+      ],
+      "source": "src/app/api/sync/agent-orders/route.ts",
+      "route_file_changed": false,
+      "result": "服务密钥专用同步入口，普通员工会话不能使用；保持原同步和客户能力，不连接线上测试。"
+    },
+    {
+      "api": "/api/sync/cancel-requests",
+      "methods": [
+        "POST"
+      ],
+      "source": "src/app/api/sync/cancel-requests/route.ts",
+      "route_file_changed": false,
+      "result": "服务密钥专用同步入口，普通员工会话不能使用；保持原同步和客户能力，不连接线上测试。"
+    },
+    {
+      "api": "/api/sync/cancel-unconfirmed",
+      "methods": [
+        "POST"
+      ],
+      "source": "src/app/api/sync/cancel-unconfirmed/route.ts",
+      "route_file_changed": false,
+      "result": "服务密钥专用同步入口，普通员工会话不能使用；保持原同步和客户能力，不连接线上测试。"
+    },
+    {
+      "api": "/api/sync/deliveries/[deliveryId]/file",
+      "methods": [
+        "GET"
+      ],
+      "source": "src/app/api/sync/deliveries/[deliveryId]/file/route.ts",
+      "route_file_changed": false,
+      "result": "服务密钥专用同步入口，普通员工会话不能使用；保持原同步和客户能力，不连接线上测试。"
+    },
+    {
+      "api": "/api/sync/documents",
+      "methods": [
+        "POST"
+      ],
+      "source": "src/app/api/sync/documents/route.ts",
+      "route_file_changed": false,
+      "result": "服务密钥专用同步入口，普通员工会话不能使用；保持原同步和客户能力，不连接线上测试。"
+    },
+    {
+      "api": "/api/sync/order-kit",
+      "methods": [
+        "GET"
+      ],
+      "source": "src/app/api/sync/order-kit/route.ts",
+      "route_file_changed": false,
+      "result": "服务密钥专用同步入口，普通员工会话不能使用；保持原同步和客户能力，不连接线上测试。"
+    },
+    {
+      "api": "/api/sync/order-kit/[fileId]",
+      "methods": [
+        "GET"
+      ],
+      "source": "src/app/api/sync/order-kit/[fileId]/route.ts",
+      "route_file_changed": false,
+      "result": "服务密钥专用同步入口，普通员工会话不能使用；保持原同步和客户能力，不连接线上测试。"
+    },
+    {
+      "api": "/api/sync/orders",
+      "methods": [
+        "POST"
+      ],
+      "source": "src/app/api/sync/orders/route.ts",
+      "route_file_changed": false,
+      "result": "服务密钥专用同步入口，普通员工会话不能使用；保持原同步和客户能力，不连接线上测试。"
+    },
+    {
+      "api": "/api/sync/step-ratings",
+      "methods": [
+        "POST"
+      ],
+      "source": "src/app/api/sync/step-ratings/route.ts",
+      "route_file_changed": false,
+      "result": "服务密钥专用同步入口，普通员工会话不能使用；保持原同步和客户能力，不连接线上测试。"
+    },
+    {
+      "api": "/api/vat/records/[id]",
+      "methods": [
+        "GET",
+        "PATCH"
+      ],
+      "source": "src/app/api/vat/records/[id]/route.ts",
+      "route_file_changed": false,
+      "result": "独立申报记录和独立步骤/费用表，不查询内部orders/order_steps/documents/finances；不改其他页面。其附件仍经过统一下载入口。"
+    },
+    {
+      "api": "/api/vat/records/[id]/documents",
+      "methods": [
+        "GET",
+        "POST",
+        "DELETE"
+      ],
+      "source": "src/app/api/vat/records/[id]/documents/route.ts",
+      "route_file_changed": false,
+      "result": "独立申报记录和独立步骤/费用表，不查询内部orders/order_steps/documents/finances；不改其他页面。其附件仍经过统一下载入口。"
+    },
+    {
+      "api": "/api/vat/records/[id]/feedback-token",
+      "methods": [
+        "POST",
+        "GET"
+      ],
+      "source": "src/app/api/vat/records/[id]/feedback-token/route.ts",
+      "route_file_changed": false,
+      "result": "独立申报记录和独立步骤/费用表，不查询内部orders/order_steps/documents/finances；不改其他页面。其附件仍经过统一下载入口。"
+    },
+    {
+      "api": "/api/vat/records/[id]/finances",
+      "methods": [
+        "GET",
+        "POST",
+        "PUT",
+        "DELETE"
+      ],
+      "source": "src/app/api/vat/records/[id]/finances/route.ts",
+      "route_file_changed": false,
+      "result": "独立申报记录和独立步骤/费用表，不查询内部orders/order_steps/documents/finances；不改其他页面。其附件仍经过统一下载入口。"
+    },
+    {
+      "api": "/api/vat/records/[id]/notes",
+      "methods": [
+        "POST"
+      ],
+      "source": "src/app/api/vat/records/[id]/notes/route.ts",
+      "route_file_changed": false,
+      "result": "独立申报记录和独立步骤/费用表，不查询内部orders/order_steps/documents/finances；不改其他页面。其附件仍经过统一下载入口。"
+    },
+    {
+      "api": "/api/vat/records/[id]/steps",
+      "methods": [
+        "PATCH"
+      ],
+      "source": "src/app/api/vat/records/[id]/steps/route.ts",
+      "route_file_changed": false,
+      "result": "独立申报记录和独立步骤/费用表，不查询内部orders/order_steps/documents/finances；不改其他页面。其附件仍经过统一下载入口。"
+    },
+    {
+      "api": "/api/vat/records/[id]/steps/[stepId]/documents",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "source": "src/app/api/vat/records/[id]/steps/[stepId]/documents/route.ts",
+      "route_file_changed": false,
+      "result": "独立申报记录和独立步骤/费用表，不查询内部orders/order_steps/documents/finances；不改其他页面。其附件仍经过统一下载入口。"
+    },
+    {
+      "api": "/api/vat/records/[id]/steps/[stepId]/notes",
+      "methods": [
+        "GET",
+        "POST",
+        "DELETE"
+      ],
+      "source": "src/app/api/vat/records/[id]/steps/[stepId]/notes/route.ts",
+      "route_file_changed": false,
+      "result": "独立申报记录和独立步骤/费用表，不查询内部orders/order_steps/documents/finances；不改其他页面。其附件仍经过统一下载入口。"
+    },
+    {
+      "api": "/api/vat/records/[id]/steps/details",
+      "methods": [
+        "GET"
+      ],
+      "source": "src/app/api/vat/records/[id]/steps/details/route.ts",
+      "route_file_changed": false,
+      "result": "独立申报记录和独立步骤/费用表，不查询内部orders/order_steps/documents/finances；不改其他页面。其附件仍经过统一下载入口。"
+    },
+    {
+      "api": "/api/vat/records/batch",
+      "methods": [
+        "POST"
+      ],
+      "source": "src/app/api/vat/records/batch/route.ts",
+      "route_file_changed": false,
+      "result": "独立申报记录和独立步骤/费用表，不查询内部orders/order_steps/documents/finances；不改其他页面。其附件仍经过统一下载入口。"
+    },
+    {
+      "api": "/api/vat/records/generate",
+      "methods": [
+        "POST"
+      ],
+      "source": "src/app/api/vat/records/generate/route.ts",
+      "route_file_changed": false,
+      "result": "独立申报记录和独立步骤/费用表，不查询内部orders/order_steps/documents/finances；不改其他页面。其附件仍经过统一下载入口。"
+    },
+    {
+      "api": "/api/visualization/delivery",
+      "methods": [
+        "GET"
+      ],
+      "source": "src/app/api/visualization/delivery/route.ts",
+      "route_file_changed": false,
+      "result": "原只读连接按共用范围过滤订单、步骤、资料、来源关系后再聚合/分页/生成选项；无订单金额输出。"
+    },
+    {
+      "api": "/api/visualization/exceptions",
+      "methods": [
+        "GET"
+      ],
+      "source": "src/app/api/visualization/exceptions/route.ts",
+      "route_file_changed": false,
+      "result": "原接口管理员专用；员工在读取业务数据前403，保持管理员原样。"
+    },
+    {
+      "api": "/api/visualization/overview",
+      "methods": [
+        "GET"
+      ],
+      "source": "src/app/api/visualization/overview/route.ts",
+      "route_file_changed": false,
+      "result": "原接口管理员专用；员工在读取业务数据前403，保持管理员原样。"
+    },
+    {
+      "api": "/api/wht/records/[id]",
+      "methods": [
+        "GET",
+        "PATCH",
+        "DELETE"
+      ],
+      "source": "src/app/api/wht/records/[id]/route.ts",
+      "route_file_changed": false,
+      "result": "独立申报记录和独立步骤/费用表，不查询内部orders/order_steps/documents/finances；不改其他页面。其附件仍经过统一下载入口。"
+    },
+    {
+      "api": "/api/wht/records/[id]/certificate",
+      "methods": [
+        "GET"
+      ],
+      "source": "src/app/api/wht/records/[id]/certificate/route.ts",
+      "route_file_changed": false,
+      "result": "独立申报记录和独立步骤/费用表，不查询内部orders/order_steps/documents/finances；不改其他页面。其附件仍经过统一下载入口。"
+    },
+    {
+      "api": "/api/wht/records/[id]/documents",
+      "methods": [
+        "GET",
+        "POST",
+        "DELETE"
+      ],
+      "source": "src/app/api/wht/records/[id]/documents/route.ts",
+      "route_file_changed": false,
+      "result": "独立申报记录和独立步骤/费用表，不查询内部orders/order_steps/documents/finances；不改其他页面。其附件仍经过统一下载入口。"
+    },
+    {
+      "api": "/api/wht/records/[id]/notes",
+      "methods": [
+        "POST"
+      ],
+      "source": "src/app/api/wht/records/[id]/notes/route.ts",
+      "route_file_changed": false,
+      "result": "独立申报记录和独立步骤/费用表，不查询内部orders/order_steps/documents/finances；不改其他页面。其附件仍经过统一下载入口。"
+    },
+    {
+      "api": "/api/wht/records/[id]/steps",
+      "methods": [
+        "GET",
+        "PATCH"
+      ],
+      "source": "src/app/api/wht/records/[id]/steps/route.ts",
+      "route_file_changed": false,
+      "result": "独立申报记录和独立步骤/费用表，不查询内部orders/order_steps/documents/finances；不改其他页面。其附件仍经过统一下载入口。"
+    },
+    {
+      "api": "/api/wht/records/[id]/steps/[stepId]/notes",
+      "methods": [
+        "GET",
+        "POST",
+        "DELETE"
+      ],
+      "source": "src/app/api/wht/records/[id]/steps/[stepId]/notes/route.ts",
+      "route_file_changed": false,
+      "result": "独立申报记录和独立步骤/费用表，不查询内部orders/order_steps/documents/finances；不改其他页面。其附件仍经过统一下载入口。"
+    },
+    {
+      "api": "/api/wht/records/[id]/steps/details",
+      "methods": [
+        "GET"
+      ],
+      "source": "src/app/api/wht/records/[id]/steps/details/route.ts",
+      "route_file_changed": false,
+      "result": "独立申报记录和独立步骤/费用表，不查询内部orders/order_steps/documents/finances；不改其他页面。其附件仍经过统一下载入口。"
+    },
+    {
+      "api": "/api/wht/records/batch",
+      "methods": [
+        "POST"
+      ],
+      "source": "src/app/api/wht/records/batch/route.ts",
+      "route_file_changed": false,
+      "result": "独立申报记录和独立步骤/费用表，不查询内部orders/order_steps/documents/finances；不改其他页面。其附件仍经过统一下载入口。"
+    },
+    {
+      "api": "/api/work-reports",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "source": "src/app/api/work-reports/route.ts",
+      "route_file_changed": true,
+      "result": "GET/POST响应重新校验结构化订单快照；不可见引用不返回，经办订单快照不带金额。手填原文和数据库记录不改。"
+    },
+    {
+      "api": "/api/work-reports/[id]",
+      "methods": [
+        "GET",
+        "PATCH"
+      ],
+      "source": "src/app/api/work-reports/[id]/route.ts",
+      "route_file_changed": true,
+      "result": "GET/重交响应同样投影结构化引用；管理员审核和版本计算仍用原记录。"
+    },
+    {
+      "api": "/api/work-reports/auto",
+      "methods": [
+        "GET"
+      ],
+      "source": "src/app/api/work-reports/auto/route.ts",
+      "route_file_changed": true,
+      "result": "自动订单引用在解析实际归属后检查共用看单判断；不返回日志中的金额快照。"
+    },
+    {
+      "api": "/api/work-reports/board",
+      "methods": [
+        "GET"
+      ],
+      "source": "src/app/api/work-reports/board/route.ts",
+      "route_file_changed": false,
+      "result": "原接口管理员专用；员工在读取业务数据前403，保持管理员原样。"
+    },
+    {
+      "api": "/api/work-reports/search",
+      "methods": [
+        "GET"
+      ],
+      "source": "src/app/api/work-reports/search/route.ts",
+      "route_file_changed": true,
+      "result": "内部号/客户名/客户站单号的精确和模糊分支均在SQL中加范围，先过滤后限条数。"
+    },
+    {
+      "api": "/api/workflows",
+      "methods": [
+        "GET"
+      ],
+      "source": "src/app/api/workflows/route.ts",
+      "route_file_changed": false,
+      "result": "原接口管理员专用；员工在读取业务数据前403，保持管理员原样。"
+    },
+    {
+      "api": "/api/workflows/[id]/files",
+      "methods": [
+        "GET",
+        "POST",
+        "DELETE"
+      ],
+      "source": "src/app/api/workflows/[id]/files/route.ts",
+      "route_file_changed": false,
+      "result": "原接口管理员专用；员工在读取业务数据前403，保持管理员原样。"
+    },
+    {
+      "api": "/api/workflows/[id]/publish",
+      "methods": [
+        "POST"
+      ],
+      "source": "src/app/api/workflows/[id]/publish/route.ts",
+      "route_file_changed": false,
+      "result": "原接口管理员专用；员工在读取业务数据前403，保持管理员原样。"
+    },
+    {
+      "api": "/api/workflows/[id]/rollback",
+      "methods": [
+        "POST"
+      ],
+      "source": "src/app/api/workflows/[id]/rollback/route.ts",
+      "route_file_changed": false,
+      "result": "原接口管理员专用；员工在读取业务数据前403，保持管理员原样。"
+    },
+    {
+      "api": "/api/workflows/[id]/versions",
+      "methods": [
+        "GET"
+      ],
+      "source": "src/app/api/workflows/[id]/versions/route.ts",
+      "route_file_changed": false,
+      "result": "原接口管理员专用；员工在读取业务数据前403，保持管理员原样。"
+    },
+    {
+      "api": "/api/workflows/import",
+      "methods": [
+        "POST"
+      ],
+      "source": "src/app/api/workflows/import/route.ts",
+      "route_file_changed": false,
+      "result": "原接口管理员专用；员工在读取业务数据前403，保持管理员原样。"
+    }
+  ]
+}

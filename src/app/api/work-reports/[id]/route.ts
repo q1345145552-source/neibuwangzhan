@@ -1,3 +1,4 @@
+import { reportOrderProjection } from "@/lib/order-entry-access";
 import { withWorkReportSeen } from "@/lib/work-report-seen";
 import { publishBossSubmission, acknowledgeBossSubmission } from "@/lib/boss-submissions";
 import { reportSubmissionRevision } from "@/lib/boss-submission-types";
@@ -10,6 +11,8 @@ import { readJson } from "@/lib/req";
 import { analyzeWorkReport } from "@/lib/deepseek";
 import { normalizeCompletedItems, completedItemText } from "@/lib/work-report-items";
 import { WORK_REPORT_RETURN_TITLE } from "@/lib/notification-types";
+
+type ReportRow = { id: number; employee_name: string; report_date: string; status: string; submitted_at?: string; created_at?: string; boss_rating?: number };
 
 // 校验并序列化关联业务对象 [{type, id, name}] → JSON 字符串
 function parseRelatedObjects(raw: unknown): string {
@@ -46,7 +49,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     ? db.prepare("SELECT * FROM work_reports WHERE id = ?").get(id)
     : db.prepare("SELECT * FROM work_reports WHERE id = ? AND employee_name = ?").get(id, auth.name);
   if (!report) return NextResponse.json({ error: "日报不存在或你无权查看" }, { status: 404 });
-  return NextResponse.json(withWorkReportSeen(db, [report as any])[0], { headers: { "Cache-Control": "private, no-store" } });
+  return NextResponse.json(reportOrderProjection(db, auth, withWorkReportSeen(db, [report as ReportRow])[0]), { headers: { "Cache-Control": "private, no-store" } });
 }
 
 // PATCH /api/work-reports/[id] — 老板退回 / 员工退回后重新提交
@@ -67,7 +70,7 @@ export async function PATCH(
   if (action === "seen") {
     if (auth.role !== "admin") return NextResponse.json({error:"仅管理员可标记已看"},{status:403});
     return db.transaction(() => {
-      const current = db.prepare("SELECT * FROM work_reports WHERE id = ?").get(id) as any;
+      const current = db.prepare("SELECT * FROM work_reports WHERE id = ?").get(id) as ReportRow;
       if (!current) return NextResponse.json({error:"记录不存在"},{status:404});
       if (typeof body.submission_revision !== "string" || body.submission_revision !== reportSubmissionRevision(current)) return NextResponse.json({error:"日报已重新提交，请刷新后再标记"},{status:409});
       const previous = withWorkReportSeen(db,[current])[0];
@@ -80,7 +83,7 @@ export async function PATCH(
     const reason = typeof body.rejection_reason === "string" ? body.rejection_reason.trim() : "";
     if (!reason) return NextResponse.json({ error: "请填写退回原因" }, { status: 400 });
     return db.transaction(() => {
-      const report = db.prepare("SELECT * FROM work_reports WHERE id = ?").get(id) as any;
+      const report = db.prepare("SELECT * FROM work_reports WHERE id = ?").get(id) as ReportRow;
       if (!report) return NextResponse.json({ error: "记录不存在" }, { status: 404 });
       if (report.status !== "已提交") return NextResponse.json({ error: "该记录不是已提交状态" }, { status: 400 });
       if (typeof report.employee_name !== "string" || !report.employee_name.trim()) return NextResponse.json({ error: "日报员工信息无效" }, { status: 409 });
@@ -96,7 +99,7 @@ export async function PATCH(
     }).immediate();
   }
 
-  const report = db.prepare("SELECT * FROM work_reports WHERE id = ?").get(id) as any;
+  const report = db.prepare("SELECT * FROM work_reports WHERE id = ?").get(id) as ReportRow;
   if (!report) return NextResponse.json({ error: "记录不存在" }, { status: 404 });
 
   // 老板点评：打 1-5 星 + 一句点评（任意状态都能点评）
@@ -106,13 +109,13 @@ export async function PATCH(
     if (!Number.isInteger(rating) || rating < 1 || rating > 5) return NextResponse.json({ error: "请打 1-5 星" }, { status: 400 });
     const comment = String(body.comment || "").trim();
     const reviewed = db.transaction(() => {
-      const current = db.prepare("SELECT * FROM work_reports WHERE id = ?").get(id) as any;
+      const current = db.prepare("SELECT * FROM work_reports WHERE id = ?").get(id) as ReportRow;
       if (!current) return null;
       if (body.submission_revision !== undefined && body.submission_revision !== reportSubmissionRevision(current)) return null;
       db.prepare("UPDATE work_reports SET boss_rating = ?, boss_comment = ?, updated_at = datetime('now') WHERE id = ?").run(rating, comment, id);
       acknowledgeBossSubmission(db, "report", Number(id), auth.name, reportSubmissionRevision(current));
       assignWorkReportReviewTodo(db, current, rating, comment);
-      return db.prepare("SELECT * FROM work_reports WHERE id = ?").get(id) as any;
+      return db.prepare("SELECT * FROM work_reports WHERE id = ?").get(id) as ReportRow;
     }).immediate();
     if (!reviewed) return NextResponse.json({error:"日报已变化，请重新打开后点评"},{status:409});
     logOperation(auth.name, "点评工作记录", "work_report", String(id), `${rating}星 ${comment}`);
@@ -126,7 +129,7 @@ export async function PATCH(
       ).run(`老板点评了你的 ${monthDay} 工作记录，评了 ${rating} 星`, report.employee_name, String(id));
     } catch {}
 
-    return NextResponse.json(withWorkReportSeen(db,[db.prepare("SELECT * FROM work_reports WHERE id = ?").get(id) as any])[0]);
+    return NextResponse.json(reportOrderProjection(db, auth, withWorkReportSeen(db,[db.prepare("SELECT * FROM work_reports WHERE id = ?").get(id) as ReportRow])[0]));
   }
 
   // 员工重新提交（退回后编辑再提交）
@@ -167,5 +170,5 @@ export async function PATCH(
     console.error("[日报AI评估] 失败:", e);
   }
 
-  return NextResponse.json(withWorkReportSeen(db,[db.prepare("SELECT * FROM work_reports WHERE id = ?").get(id) as any])[0]);
+  return NextResponse.json(reportOrderProjection(db, auth, withWorkReportSeen(db,[db.prepare("SELECT * FROM work_reports WHERE id = ?").get(id) as ReportRow])[0]));
 }

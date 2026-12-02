@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/* eslint-disable @typescript-eslint/no-require-imports -- 隔离 CommonJS 回归脚本使用 Node 原生 require。 */
 // Execute actual routes using memory-only auth/queries/hooks. Never open SQLite, env or services.
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict'),ts=require('typescript');
 const{createRetellFeedbackHarness,types}=require('./test-announcement-retell-feedback.cjs');
@@ -40,6 +41,8 @@ function createReportFeedbackHarness(){
  const boss={publishBossSubmission(...a){assert(locks>0);h.submissions.push(a.slice(1));},acknowledgeBossSubmission(...a){h.seen.push(a.slice(1));}};
  const deps={'next/server':{NextResponse:{json:(body,init)=>Response.json(body,init)}},'@/lib/auth':{verifyAuth:async()=>h.actor,isStaff:a=>['admin','employee'].includes(a.role)},'@/lib/db':{getDb:()=>{h.reportReads=(h.reportReads||0)+1;return db;},logOperation:(...args)=>h.logs.push({args})},'@/lib/req':load('src/lib/req.ts'),'@/lib/notification-types':types,'@/lib/boss-submissions':boss,'@/lib/boss-submission-types':load('src/lib/boss-submission-types.ts'),'@/lib/submission-todos':{assignWorkReportReviewTodo(){assert(locks>0);}},'@/lib/work-report-sync':{completeWorkReportTodos(...a){assert(locks>0);h.completed.push(a.slice(1));},pendingWorkReportDates(){return[];}},'@/lib/time':{bangkokToday:()=>TODAY},'@/lib/deepseek':{async analyzeWorkReport(input){h.reportAiCalls.push(input);return{label:'正常',comment:'模拟评估',risk:false,riskDesc:''};}},'@/lib/work-report-items':load('src/lib/work-report-items.ts')};
  deps['@/lib/work-report-seen']=load('src/lib/work-report-seen.ts',{'./boss-submission-types':load('src/lib/boss-submission-types.ts')});
+ // 老板 2026 年 12 月 2 日定：结构化订单快照按当前权限；原日报审核/退回测试增加真实纯投影依赖。
+ Object.assign(deps,require('./commission-13-harness.cjs').orderEntryDependencies(load));
  const routes=Object.fromEntries(Object.entries({item:'work-reports/[id]',list:'work-reports',board:'work-reports/board',reviews:'work-reports/reviews',seen:'boss-supervision/pending/seen'}).map(([k,v])=>[k,load('src/app/api/'+v+'/route.ts',deps)]));
  h.callReport=async(key='item',method='GET',body,id=1501,query='')=>{const r=await routes[key][method](new Request('http://mock/api/'+key+query,{method,...(body===undefined?{}:{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})}),{params:Promise.resolve({id:String(id)})});return{status:r.status,body:await r.json(),response:r};};h.setActor({id:1,name:'审批老板',role:'admin'});return h;
 }

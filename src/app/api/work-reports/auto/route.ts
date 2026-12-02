@@ -1,3 +1,4 @@
+import { canViewOrder } from "@/lib/order-access";
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { verifyAuth, isStaff } from "@/lib/auth";
@@ -80,6 +81,7 @@ export async function GET(req: NextRequest) {
 
     if (ORDER_TYPES.includes(tt)) {
       const oid = resolveOrderId(db, tt, tid);
+      if (auth.role === "employee" && (!oid || !canViewOrder(db, auth, oid))) continue;
       if (oid && !orderMap.has(oid)) {
         const order = db.prepare("SELECT customer_name, responsible_person, business_type_id FROM orders WHERE id = ?").get(oid) as { customer_name: string; responsible_person: string; business_type_id: number } | undefined;
         const biz = order ? db.prepare("SELECT name FROM business_types WHERE id = ?").get(order.business_type_id) as { name: string } | undefined : undefined;

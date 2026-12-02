@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/* eslint-disable @typescript-eslint/no-require-imports -- 隔离 CommonJS 回归脚本使用 Node 原生 require。 */
 // Actual problem handlers/SQL and schema excerpts on fresh :memory: SQLite only.
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm'), ts = require('typescript');
 const { DatabaseSync } = require('node:sqlite');
@@ -37,6 +38,8 @@ function createProblemDeadlineHarness() {
     '@/lib/submission-todos': { assignProblemTodo(db, id) { effects.push(['assign', id]); }, syncProblemTodo(db, id) { if (syncFailure) throw Error('simulated todo sync failed'); effects.push(['sync', id]); }, retireProblemTodo(db, id) { effects.push(['retire', id]); } },
     fs: { existsSync() { throw Error('Disk access forbidden'); }, unlinkSync() { throw Error('Disk delete forbidden'); } }, path: require('node:path'), os: { tmpdir: () => '/forbidden-tmp' }, '@/lib/uploads': { uploadsDir: '/forbidden-uploads' },
   };
+  // 本用例验证问题日期，不含订单关联；仍加载真实权限组合以验证空关联不影响原行为。
+  Object.assign(deps, require('./commission-13-harness.cjs').orderEntryDependencies((file, dependencies = {}) => load(file, dependencies)));
   const routes = { item: load('src/app/api/problems/[id]/route.ts', deps), list: load('src/app/api/problems/route.ts', deps) };
   return { native, effects, dbCalls, setActor(value) { actor = value; }, beforeTransaction(value) { beforeTransaction = value; }, failSync(value) { syncFailure = value; },
     row(id = 1) { return native.prepare('SELECT * FROM problems WHERE id = ?').get(id); },

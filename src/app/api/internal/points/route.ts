@@ -1,3 +1,4 @@
+import { orderAccessScope } from "@/lib/order-access";
 import { NextRequest, NextResponse } from "next/server";
 import { getDb, isAgencyEnabled, logOperation } from "@/lib/db";
 import { verifyAuth, isStaff } from "@/lib/auth";
@@ -67,6 +68,11 @@ export async function GET(req: NextRequest) {
   if (employee) { recSql += " AND employee_name = ?"; recp.push(employee); }
   else if (!isAdmin && auth.name) { recSql += " AND employee_name = ?"; recp.push(auth.name); }
   recSql += " ORDER BY created_at DESC LIMIT 200";
+  const scope = orderAccessScope(db, auth);
+  if (!isAdmin) {
+    recSql = recSql.replace(" ORDER BY", ` AND employee_name = ? AND (COALESCE(ref_type,'') <> 'order' OR COALESCE(ref_id,'') = '' OR ref_id IN (SELECT o.id FROM orders o WHERE ${scope.clause})) ORDER BY`);
+    recp.push(auth.name, ...scope.params);
+  }
   const records = db.prepare(recSql).all(...recp);
 
   // 申诉列表

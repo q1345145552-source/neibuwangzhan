@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/* eslint-disable @typescript-eslint/no-require-imports -- 隔离 CommonJS 回归脚本使用 Node 原生 require。 */
 // Real GET SQL on isolated :memory: SQLite + actual frontend filter expression.
 // No application database, config, credentials, network, notifications or writes.
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm'), ts = require('typescript');
@@ -38,6 +39,8 @@ function createIssueFilterHarness() {
     'next/server': { NextResponse: { json: (body, init) => Response.json(body, init) } },
     '@/lib/auth': { verifyAuth: async () => actor && { ...actor }, isStaff: value => ['admin', 'employee'].includes(value.role) },
     '@/lib/db': { getDb: () => { dbCalls++; return db; }, logOperation() { throw Error('GET must not log or mutate'); } },
+    // 本筛选用例无订单关联，加载真实权限组合；越权关联由test-commission-13覆盖。
+    ...require('./commission-13-harness.cjs').orderEntryDependencies((file,deps={})=>load(fs.readFileSync(path.join(root,file),'utf8'),deps)),
     '@/lib/req': {}, '@/lib/chat-todo-issue-card': owners,
   });
   return { db, get dbCalls() { return dbCalls; }, setActor(value) { actor = value; },

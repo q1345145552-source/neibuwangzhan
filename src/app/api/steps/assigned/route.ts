@@ -14,6 +14,7 @@ export async function GET(req: NextRequest) {
   const type = searchParams.get("type"); // "influencer" 查达人步骤，否则查订单步骤
   if (!user) return NextResponse.json({ error: "缺少 user 参数" }, { status: 400 });
 
+  if (auth.role === "employee" && user !== auth.name) return NextResponse.json({ error: "只能查看自己的工作量" }, { status: 403 });
   const db = getDb();
   const likeUser = `%${user}%`;
 
@@ -31,5 +32,5 @@ export async function GET(req: NextRequest) {
   }
 
   // 订单步骤：经办人是我，或步骤没写经办人、订单负责人是我；不含已取消的单（口径见 lib/my-steps.ts）
-  return NextResponse.json(listMySteps(db, user));
+  return NextResponse.json(listMySteps(db, user, auth));
 }

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/* eslint-disable @typescript-eslint/no-require-imports -- 隔离 CommonJS 回归脚本使用 Node 原生 require。 */
 // Actual issue handler, in-memory query objects only. No database driver, environment or network.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -96,6 +97,8 @@ function createIssueHarness() {
       getDb() { dbCalls++; return db; },
       logOperation(...args) { assert(locks > 0, 'Audit is inside the same transaction'); logs.push({ args: copy(args) }); },
     },
+    // 老板 2026 年 12 月 2 日定：本消息转工单夹具的订单视为已授权，真实拒绝由test-commission-13验证。
+    ...require('./commission-13-harness.cjs').orderEntryDependencies(load,{canViewOrder:()=>true,orderAccessResponse:()=>null}),
     '@/lib/req': load('src/lib/req.ts'),
     '@/lib/chat-todo-issue-card': load('src/lib/chat-todo-issue-card.ts'),
   });

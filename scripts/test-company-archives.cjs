@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-require-imports -- 隔离 CommonJS 回归脚本使用 Node 原生 require。 */
 // Actual API/schema/SQL, fresh memory-only SQLite. No app DB/config/network is imported.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),ts=require('typescript');const{DatabaseSync}=require('node:sqlite');const root=path.resolve(__dirname,'..');
 function load(file,deps={},extra={}){const exports={};vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(root,file),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,URL,Response,Date,Buffer,console,...extra,require(name){if(Object.hasOwn(deps,name))return deps[name];throw Error('Forbidden dependency '+name);}});return exports;}
@@ -9,7 +10,7 @@ function createCompanyArchiveHarness({legacy=false}={}){const native=new Databas
  CREATE TABLE file_uploads(filename TEXT PRIMARY KEY,uploaded_by_id INTEGER,uploaded_by_role TEXT,mime_type TEXT,size INTEGER,original_name TEXT,created_at TEXT DEFAULT (datetime('now')));
  CREATE TABLE personal_files(filename TEXT PRIMARY KEY,owner_id INTEGER);
  CREATE TABLE test_audit(actor TEXT,action TEXT,target_type TEXT,target_id TEXT,detail TEXT);
- `);let actor={id:1,name:'Bam',role:'employee'},fail=false;const db={prepare:sql=>native.prepare(sql),exec:sql=>native.exec(sql),transaction(fn){const run=()=>{native.exec('BEGIN IMMEDIATE');try{const result=fn();if(fail)throw Error('simulated commit failure');native.exec('COMMIT');return result;}catch(e){native.exec('ROLLBACK');throw e;}};run.immediate=run;return run;}};
+ `);native.exec(`CREATE TABLE finances(order_id TEXT,type TEXT,created_by TEXT,slip_file TEXT); CREATE TABLE order_steps(order_id TEXT,assignee TEXT); CREATE TABLE documents(order_id TEXT,file_url TEXT); CREATE TABLE certificates(order_id TEXT,file_url TEXT); CREATE TABLE step_notes(order_id TEXT,content TEXT);`);let actor={id:1,name:'Bam',role:'employee'},fail=false;const db={function:(...args)=>native.function(...args),prepare:sql=>native.prepare(sql),exec:sql=>native.exec(sql),transaction(fn){const run=()=>{native.exec('BEGIN IMMEDIATE');try{const result=fn();if(fail)throw Error('simulated commit failure');native.exec('COMMIT');return result;}catch(e){native.exec('ROLLBACK');throw e;}};run.immediate=run;return run;}};
  let legacyBefore;
  if(legacy){const source=fs.readFileSync(path.join(root,'src/lib/company-archive-schema.ts'),'utf8');native.exec(source.match(/db\.exec\(`([\s\S]*?)`\)/)[1]);native.exec("INSERT INTO company_archives(id,name_zh,legal_representative,notes,created_by,updated_by,version) VALUES(77,'历史公司','历史法人','原备注','原员工','原员工',7)");legacyBefore=native.prepare('SELECT * FROM company_archives WHERE id=77').get();}
  const schema=load('src/lib/company-archive-schema.ts');schema.ensureCompanyArchiveSchema(db);schema.ensureCompanyArchiveSchema(db);const types=load('src/lib/company-archives.ts'),data=load('src/lib/company-archive-data.ts',{'./company-archives':types});
@@ -17,6 +18,8 @@ function createCompanyArchiveHarness({legacy=false}={}){const native=new Databas
  deps['@/lib/delete-company-archive']={deleteCompanyArchive(){throw Error('Disk deletion not enabled in this fixture');}};
  deps['@/lib/uploads']={uploadsDir:'/forbidden-uploads'};
  deps['node:path']={default:path};deps['node:os']={default:{tmpdir:()=>'/forbidden-tmp'}};
+ // 老板 2026 年 12 月 2 日定：订单选项现在调用共用判断，补齐沙箱依赖。
+ Object.assign(deps,require('./commission-13-harness.cjs').orderEntryDependencies(load));
  const routes={list:load('src/app/api/company-archives/route.ts',deps),item:load('src/app/api/company-archives/[id]/route.ts',deps),options:load('src/app/api/company-archives/options/route.ts',deps)};
  return{db,native,types,routes,legacyBefore,deps,setActor(value){actor=value},fail(value){fail=value},ensure(){schema.ensureCompanyArchiveSchema(db)},call:async(key='list',method='GET',body,id=1,query='')=>{const response=await routes[key][method](new Request('http://fixture/api/company-archives'+query,{method,...(body===undefined?{}:{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})}),{params:Promise.resolve({id:String(id)})});return{status:response.status,body:await response.json()}}};}
 async function run(){const h=createCompanyArchiveHarness();try{

@@ -1,3 +1,4 @@
+import { orderAccessScope, ORDER_ACCESS_ERROR } from "@/lib/order-access";
 import { NextRequest, NextResponse } from "next/server";
 import { verifyAuth, isStaff } from "@/lib/auth";
 import { readJson } from "@/lib/req";
@@ -12,11 +13,12 @@ export async function GET(req: NextRequest) {
   if (!auth) return NextResponse.json({ error: "未登录" }, { status: 401 });
   if (!isStaff(auth)) return NextResponse.json({ error: "仅员工可查看" }, { status: 403 });
   const db = getDb();
+  const scope = orderAccessScope(db, auth);
   const gifts = db.prepare(`SELECT g.source_order_no, g.customer_name, g.qualified_at, g.sent_at, g.sent_by,
-      (SELECT i.internal_order_id FROM sync_inbox i WHERE i.source_order_no = g.source_order_no AND i.internal_order_id IS NOT NULL ORDER BY i.line_no, i.copy_no LIMIT 1) AS order_id,
-      (SELECT COUNT(*) FROM step_ratings r WHERE r.source_order_no = g.source_order_no) AS rating_count,
-      (SELECT ROUND(AVG(stars), 1) FROM step_ratings r WHERE r.source_order_no = g.source_order_no) AS avg_stars
-    FROM rating_gifts g ORDER BY (g.sent_at IS NOT NULL), g.qualified_at DESC LIMIT 500`).all();
+      (SELECT i.internal_order_id FROM sync_inbox i WHERE i.source_order_no = g.source_order_no AND i.internal_order_id IS NOT NULL ${auth.role === "employee" ? `AND i.internal_order_id IN (SELECT o.id FROM orders o WHERE ${scope.clause})` : ""} ORDER BY i.line_no, i.copy_no LIMIT 1) AS order_id,
+      (SELECT COUNT(*) FROM step_ratings r WHERE r.source_order_no = g.source_order_no ${auth.role === "employee" ? `AND r.internal_order_id IN (SELECT o.id FROM orders o WHERE ${scope.clause})` : ""}) AS rating_count,
+      (SELECT ROUND(AVG(stars), 1) FROM step_ratings r WHERE r.source_order_no = g.source_order_no ${auth.role === "employee" ? `AND r.internal_order_id IN (SELECT o.id FROM orders o WHERE ${scope.clause})` : ""}) AS avg_stars
+    FROM rating_gifts g ${auth.role === "employee" ? `WHERE EXISTS (SELECT 1 FROM sync_inbox i JOIN orders o ON o.id=i.internal_order_id WHERE i.source_order_no=g.source_order_no AND ${scope.clause})` : ""} ORDER BY (g.sent_at IS NOT NULL), g.qualified_at DESC LIMIT 500`).all(...scope.params, ...scope.params, ...scope.params, ...scope.params);
   return NextResponse.json({ gifts });
 }
 
@@ -27,6 +29,10 @@ export async function POST(req: NextRequest) {
   const body = await readJson(req);
   const sourceOrderNo = typeof body.source_order_no === "string" ? body.source_order_no : "";
   const db = getDb();
+  if (auth.role === "employee") {
+    const scope = orderAccessScope(db, auth);
+    if (!db.prepare(`SELECT 1 FROM sync_inbox i JOIN orders o ON o.id=i.internal_order_id WHERE i.source_order_no=? AND ${scope.clause}`).get(sourceOrderNo, ...scope.params)) return NextResponse.json({ error: ORDER_ACCESS_ERROR }, { status: 403 });
+  }
   const changed = db.prepare("UPDATE rating_gifts SET sent_at = datetime('now'), sent_by = ? WHERE source_order_no = ? AND sent_at IS NULL").run(auth.name || "", sourceOrderNo).changes;
   if (!changed) {
     const exists = db.prepare("SELECT 1 FROM rating_gifts WHERE source_order_no = ?").get(sourceOrderNo);

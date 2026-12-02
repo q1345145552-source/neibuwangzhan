@@ -1,3 +1,4 @@
+import { orderAccessScope } from "@/lib/order-access";
 import { NextRequest, NextResponse } from "next/server";
 import { verifyAuth, isStaff } from "@/lib/auth";
 import { getDb } from "@/lib/db";
@@ -16,9 +17,10 @@ export async function GET(req: NextRequest) {
   const db = getDb();
   // 员工只看评到自己的：在库里先筛再取最近的，不能先取全公司最近 2000 条再筛（别人评价多了自己的就被挤掉）
   const isAdmin = auth.role === "admin";
+  const scope = orderAccessScope(db, auth);
   const rows = db.prepare(`SELECT id, source_order_no, internal_order_id, step_order, step_name, public_name, assignee, stars, comment, points, customer_name, rated_at
-    FROM step_ratings ${isAdmin ? "" : "WHERE instr('、' || assignee || '、', '、' || ? || '、') > 0"} ORDER BY rated_at DESC, received_at DESC LIMIT 2000`)
-    .all(...(isAdmin ? [] : [auth.name || "\u0000"])) as Row[];
+    FROM step_ratings ${isAdmin ? "" : `WHERE instr('、' || assignee || '、', '、' || ? || '、') > 0 AND internal_order_id IN (SELECT o.id FROM orders o WHERE ${scope.clause})`} ORDER BY rated_at DESC, received_at DESC LIMIT 2000`)
+    .all(...(isAdmin ? [] : [auth.name || "\u0000", ...scope.params])) as Row[];
   // 按人汇总：几次评价、平均几星、积分合计（一步几个人的，每人都算一次）
   const byPerson = new Map<string, { person: string; count: number; stars: number; points: number; low: number }>();
   for (const r of rows) {

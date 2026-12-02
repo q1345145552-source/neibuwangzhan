@@ -1,3 +1,4 @@
+import { orderAccessScope } from "@/lib/order-access";
 import { NextRequest, NextResponse } from "next/server";
 import { getDb, isAgencyEnabled } from "@/lib/db";
 import { verifyAuth, isStaff } from "@/lib/auth";
@@ -25,7 +26,8 @@ export async function GET(req: NextRequest) {
   const warnThreshold = parseInt(req.nextUrl.searchParams.get("warn") || `${DEFAULT_WARN}`);
   const critThreshold = parseInt(req.nextUrl.searchParams.get("crit") || `${DEFAULT_CRITICAL}`);
 
-  const employees = db.prepare("SELECT name FROM employees WHERE role = 'employee'").all() as { name: string }[];
+  const scope = orderAccessScope(db, auth);
+  const employees = db.prepare(`SELECT name FROM employees WHERE role = 'employee'${auth.role === "employee" ? " AND id = ?" : ""}`).all(...(auth.role === "employee" ? [auth.id] : [])) as { name: string }[];
 
   const result: { name: string; orderSteps: number; influencerSteps: number; contractInfs: number; total: number; level: "ok" | "warn" | "critical" }[] = [];
 
@@ -39,8 +41,8 @@ export async function GET(req: NextRequest) {
     const orderSteps = (db.prepare(
       `SELECT COUNT(DISTINCT os.order_id) as c FROM order_steps os
        JOIN orders o ON os.order_id = o.id
-       WHERE (${cond}) AND os.status NOT IN ('已完成','已停止','已跳过')`
-    ).all() as { c: number }[])[0]?.c || 0;
+       WHERE (${auth.role === "employee" ? "order_access_has_name(os.assignee, ?) = 1" : cond}) AND ${scope.clause} AND os.status NOT IN ('已完成','已停止','已跳过')`
+    ).all(...(auth.role === "employee" ? [auth.name.trim().toLowerCase()] : []), ...scope.params) as { c: number }[])[0]?.c || 0;
 
     // 达人个数：该员工参与且未完成的达人（去重计数，不是步骤数）
     const influencerSteps = agencyOn ? (db.prepare(

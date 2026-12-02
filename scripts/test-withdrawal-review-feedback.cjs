@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/* eslint-disable @typescript-eslint/no-require-imports -- 隔离 CommonJS 回归脚本使用 Node 原生 require。 */
 // Real handlers with simulated auth/queries only. No database driver, SQL execution or services.
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict'),ts=require('typescript');
 const{createRetellFeedbackHarness,types}=require('./test-announcement-retell-feedback.cjs');
@@ -31,6 +32,8 @@ function createWithdrawalFeedbackHarness(){
   }
  };};
  const deps={'next/server':{NextResponse:{json:(body,init)=>Response.json(body,init)}},'@/lib/auth':{verifyAuth:async()=>h.actor,isStaff:a=>['admin','employee'].includes(a.role)},'@/lib/req':load('src/lib/req.ts'),'@/lib/enums':load('src/lib/enums.ts'),'@/lib/notification-types':types,'@/lib/db':{getDb:()=>{h.withdrawReads++;return db;},logOperation:(...a)=>h.logs.push({args:a})},'@/lib/boss-submissions':{publishBossSubmission(...a){assert(locks>0);h.published.push(a.slice(1));}}};
+ // 本用例只验证积分提现；加载实际权限组合，不能因此打开订单DB或改提现行为。
+ Object.assign(deps,require('./commission-13-harness.cjs').orderEntryDependencies(load));
  const routes={customers:load('src/app/api/customers/route.ts',deps),detail:load('src/app/api/customers/withdrawals/[id]/route.ts',deps)};
  h.callWithdrawal=async(key='detail',method='GET',body,id=1801,query='')=>{const response=await routes[key][method](new Request('http://mock/api/customers'+query,{method,...(body===undefined?{}:{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})}),{params:Promise.resolve({id:String(id)})});return{status:response.status,body:await response.json(),response};};h.setActor({id:1,name:'审批老板',role:'admin'});return h;
 }

@@ -1,3 +1,5 @@
+import { orderAccessScope } from "./order-access";
+import type { TokenPayload } from "./auth";
 import type Database from "better-sqlite3";
 
 /**
@@ -17,7 +19,8 @@ export type MyStep = {
 
 const splitNames = (v: string | null | undefined) => (v || "").split(/[\/、,，]/).map(x => x.trim().toLowerCase()).filter(Boolean);
 
-export function listMySteps(db: Database.Database, userName: string): MyStep[] {
+export function listMySteps(db: Database.Database, userName: string, auth?: Pick<TokenPayload, "id" | "name" | "role">): MyStep[] {
+  const scope = auth?.role === "employee" ? orderAccessScope(db, auth) : { clause: "1=1", params: [] };
   const like = `%${userName}%`;
   const me = userName.trim().toLowerCase();
   const rows = db.prepare(`
@@ -30,9 +33,9 @@ export function listMySteps(db: Database.Database, userName: string): MyStep[] {
     FROM order_steps os
     JOIN orders o ON os.order_id = o.id
     JOIN business_types bt ON o.business_type_id = bt.id
-    WHERE os.status NOT IN ('已完成','已停止','已跳过') AND o.status != '客户取消'
+    WHERE ${scope.clause} AND os.status NOT IN ('已完成','已停止','已跳过') AND o.status != '客户取消'
       AND (os.assignee LIKE ? OR (trim(COALESCE(os.assignee,'')) = '' AND COALESCE(o.responsible_person,'') LIKE ?))
     ORDER BY os.step_order, os.order_id
-  `).all(like, like) as (MyStep & { responsible_person: string | null })[];
+  `).all(...scope.params, like, like) as (MyStep & { responsible_person: string | null })[];
   return rows.filter(r => !r.via_owner || splitNames(r.responsible_person).includes(me));
 }

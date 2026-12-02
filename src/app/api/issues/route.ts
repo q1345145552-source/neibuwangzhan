@@ -1,3 +1,4 @@
+import { issueOrderProjection, issueOrderResponse } from "@/lib/order-entry-access";
 import { NextRequest, NextResponse } from "next/server";
 import { getDb, logOperation } from "@/lib/db";
 import { verifyAuth, isStaff } from "@/lib/auth";
@@ -37,7 +38,7 @@ export async function GET(req: NextRequest) {
   }
   sql += " ORDER BY created_at DESC";
   const rows = db.prepare(sql).all(...params) as { assignee: string | null; created_by: string | null }[];
-  return NextResponse.json(auth.role === "admin" ? rows : rows.filter(row => canReadIssue(auth, row)));
+  return NextResponse.json(auth.role === "admin" ? rows : rows.filter(row => canReadIssue(auth, row)).map(row => issueOrderProjection(db, auth, row)));
 }
 
 export async function POST(req: NextRequest) {
@@ -47,6 +48,7 @@ export async function POST(req: NextRequest) {
   const db = getDb();
   const body = await readJson(req);
   const { ticket_number, ref_id, ref_type, description, priority, assignee, created_by, images } = body;
+  const denied = issueOrderResponse(db, auth, ref_type, ref_id); if (denied) return denied;
   if (typeof description !== "string" || !description.trim()) return NextResponse.json({ error: "请填写问题描述" }, { status: 400 });
   const status = body.status === undefined ? "待处理" : body.status;
   if (!VALID_STATUS.includes(status)) return NextResponse.json({ error: "无效的状态值" }, { status: 400 });
@@ -72,7 +74,7 @@ export async function POST(req: NextRequest) {
         "工单指派", "新问题工单", description, name, String(result.lastInsertRowid), "issue"
       );
     }
-    return NextResponse.json(row, { status: 201 });
+    return NextResponse.json(issueOrderProjection(db, auth, row), { status: 201 });
   })();
 }
 
@@ -160,7 +162,7 @@ export async function PATCH(req: NextRequest) {
   if (status) {
     logOperation(auth.name, status === "已解决" ? "解决工单" : "改工单状态", "issue", String(id), status);
   }
-  return NextResponse.json(updated);
+  return NextResponse.json(issueOrderProjection(db, auth, updated));
   }).immediate();
 }
 

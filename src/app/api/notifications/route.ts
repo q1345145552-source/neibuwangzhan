@@ -22,7 +22,7 @@ export async function GET(req: NextRequest) {
       AND (recipient = ? OR recipient = '')
     ORDER BY is_read ASC, created_at DESC, id DESC
     LIMIT ?`;
-  const rows = db.prepare(sql).all(...filter.params, auth.name, limit) as { related_type: string; related_id: string }[];
+  const rows = db.prepare(sql).all(...filter.params, auth.name, limit) as { related_type: string; related_id: string; title: string; body: string }[];
 
   // 客户站订单提醒的 related_id 有的是内部办理单号，有的是客户站单号：统一换成内部办理单号，点开能直接进订单
   const byId = db.prepare("SELECT id FROM orders WHERE id = ?");
@@ -33,7 +33,11 @@ export async function GET(req: NextRequest) {
     if (n.related_type !== "order" || !n.related_id) return n;
     const own = byId.get(n.related_id) as { id: string } | undefined;
     const synced = own ? undefined : (bySource.get(n.related_id) as { internal_order_id: string } | undefined);
-    return { ...n, order_id: own?.id || synced?.internal_order_id || null };
+    const orderId = own?.id || synced?.internal_order_id || null;
+    // 旧通知正文含收款金额及自由填写的核对原因；只在员工响应中换成无金额提示，数据库不改。
+    const body = auth.role === "employee" && n.title === "收入未到账"
+      ? `订单 ${n.related_id} 的收入核对为未到账，请打开订单查看详情并跟客户确认。` : n.body;
+    return { ...n, body, order_id: orderId };
   });
   return NextResponse.json(withOrder);
 }

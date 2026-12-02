@@ -1,3 +1,4 @@
+import { orderAccessScope } from "@/lib/order-access";
 import { NextRequest, NextResponse } from "next/server";
 import { getDb, isAgencyEnabled } from "@/lib/db";
 import { verifyAuth, isStaff } from "@/lib/auth";
@@ -28,7 +29,11 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "缺少参数" }, { status: 400 });
   }
 
-  const { clause, params } = buildLikeClause(employee);
+  if (auth.role === "employee" && employee !== auth.name) return NextResponse.json({ error: "只能查看自己的工作量" }, { status: 403 });
+  const scope = orderAccessScope(db, auth);
+  const { clause, params } = auth.role === "employee"
+    ? { clause: "order_access_has_name(assignee, ?) = 1", params: [auth.name.trim().toLowerCase()] }
+    : buildLikeClause(employee);
 
   let data: any[] = [];
 
@@ -46,10 +51,10 @@ export async function GET(req: NextRequest) {
       FROM orders o
       JOIN order_steps os ON os.order_id = o.id
       LEFT JOIN business_types bt ON o.business_type_id = bt.id
-      WHERE (${clause}) AND os.status NOT IN ('已完成','已停止','已跳过')
+      WHERE (${clause}) AND ${scope.clause} AND os.status NOT IN ('已完成','已停止','已跳过')
       GROUP BY o.id
       ORDER BY o.created_at DESC
-    `).all(...params);
+    `).all(...params, ...scope.params);
   } else if (type === "influencer_steps" && agencyOn) {
     // 按达人分组，一个达人一条记录
     data = db.prepare(`

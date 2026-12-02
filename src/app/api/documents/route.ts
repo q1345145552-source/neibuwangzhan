@@ -1,3 +1,4 @@
+import { orderAccessScope, orderAccessResponse } from "@/lib/order-access";
 import { publicDocument, isPublicDocument } from "@/lib/client-view";
 import { getClientCustomerNames, customerNameFilter } from "@/lib/client-scope";
 import { NextRequest, NextResponse } from "next/server";
@@ -25,6 +26,11 @@ export async function GET(req: NextRequest) {
     conditions.push(scope.clause);
     params.push(...scope.params);
   }
+  if (auth.role === "employee") {
+    const scope = orderAccessScope(db, auth);
+    conditions.push(`(COALESCE(d.order_id, '') = '' OR ${scope.clause})`);
+    params.push(...scope.params);
+  }
   if (business) {
     conditions.push("bt.name = ?");
     params.push(business);
@@ -48,6 +54,7 @@ export async function POST(req: NextRequest) {
   const { name, file_type, file_url, order_id } = body;
   if (!name) return NextResponse.json({ error: "请提供文档名称" }, { status: 400 });
 
+  if (order_id) { const denied = orderAccessResponse(db, auth, String(order_id)); if (denied) return denied; }
   const result = db.prepare(
     "INSERT INTO documents (order_id, name, file_type, status, direction, uploaded_by, file_url) VALUES (?, ?, ?, '已审核', 'client_to_us', ?, ?)"
   ).run(order_id || null, name, file_type || "", auth.name, file_url || "");
@@ -69,6 +76,7 @@ export async function DELETE(req: NextRequest) {
   // 跟订单详情里的删除同一套（2026-10-16）：客户站交来的资料不能直接删（要退回）；已交付给客户的文件删了，客户站那边同时撤回
   const existing = db.prepare("SELECT * FROM documents WHERE id = ?").get(id) as (Parameters<typeof syncDocumentDelivery>[2] & { order_id?: string | null }) | undefined;
   if (!existing) return NextResponse.json({ error: "文档不存在" }, { status: 404 });
+  if (existing.order_id) { const denied = orderAccessResponse(db, auth, existing.order_id); if (denied) return denied; }
   if (isLiveCustomerSubmission(db, id)) return NextResponse.json({ error: customerDocumentDeleteError(existing.status) }, { status: 409 });
   const withdrawn = db.transaction(() => {
     db.prepare("DELETE FROM documents WHERE id = ?").run(id);

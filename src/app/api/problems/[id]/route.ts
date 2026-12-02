@@ -1,3 +1,5 @@
+import { orderAccessResponse } from "@/lib/order-access";
+import { problemOrderProjection } from "@/lib/order-entry-access";
 import { publishBossSubmission } from "@/lib/boss-submissions";
 import { retireProblemTodo, syncProblemTodo } from "@/lib/submission-todos";
 import { NextRequest, NextResponse } from "next/server";
@@ -51,7 +53,7 @@ export async function GET(
     "SELECT * FROM problem_deadline_history WHERE problem_id = ? ORDER BY created_at DESC, id DESC"
   ).all(id);
 
-  return NextResponse.json({ ...(problem as object), follow_ups: followUps, attachments, deadline_history: deadlineHistory });
+  return NextResponse.json({ ...(problemOrderProjection(db, auth, problem) as object), follow_ups: followUps, attachments, deadline_history: deadlineHistory });
 }
 
 // PATCH /api/problems/:id — 状态流转
@@ -84,6 +86,7 @@ export async function PATCH(
   if (order_id !== undefined) {
     const target = typeof order_id === "string" ? order_id.trim() : "";
     if (target) {
+      const denied = orderAccessResponse(db, auth, target); if (denied) return denied;
       const order = db.prepare("SELECT id FROM orders WHERE id = ?").get(target);
       if (!order) return NextResponse.json({ error: "订单不存在" }, { status: 400 });
     }
@@ -92,7 +95,7 @@ export async function PATCH(
     ).run(target, id);
     logOperation(auth.name, target ? "关联订单" : "取消关联订单", "problem", String(id), target || "无");
     const linked = db.prepare("SELECT * FROM problems WHERE id = ?").get(id);
-    return NextResponse.json(linked);
+    return NextResponse.json(problemOrderProjection(db, auth, linked));
   }
 
   // 编辑模式：请求不带 status（状态流转）时，按编辑处理，可改 公司名/描述/类型/来源/负责人/紧急程度/截止日期/客户需求
@@ -138,7 +141,7 @@ export async function PATCH(
       syncProblemTodo(db, Number(id));
       logOperation(auth.name, "编辑问题", "problem", String(id));
       const edited = db.prepare("SELECT * FROM problems WHERE id = ?").get(id);
-      return NextResponse.json(edited);
+      return NextResponse.json(problemOrderProjection(db, auth, edited));
     }).immediate();
   }
 
@@ -240,7 +243,7 @@ export async function PATCH(
   }
 
   const updated = db.prepare("SELECT * FROM problems WHERE id = ?").get(id);
-  return NextResponse.json(updated);
+  return NextResponse.json(problemOrderProjection(db, auth, updated));
 }
 
 // DELETE /api/problems/:id — 删除问题（仅负责人/管理员，仅已解决/搁置状态）

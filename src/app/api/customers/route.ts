@@ -1,3 +1,5 @@
+import { customerOrderSummary, customerOrderProjection } from "@/lib/order-entry-access";
+import { orderAccessScope } from "@/lib/order-access";
 import { publishBossSubmission } from "@/lib/boss-submissions";
 import { NextRequest, NextResponse } from "next/server";
 import { verifyAuth, isStaff } from "@/lib/auth";
@@ -122,14 +124,15 @@ export async function GET(req: NextRequest) {
     });
 
     // Dormant analysis: split by deal history
+    const access = orderAccessScope(db, auth);
     const dormantWithDeals = db.prepare(`
       SELECT COUNT(*) as count FROM customers c
-      WHERE c.status = '沉睡' AND c.company_name IN (SELECT DISTINCT customer_name FROM orders)
-    `).get() as any;
+      WHERE c.status = '沉睡' AND c.company_name IN (SELECT DISTINCT o.customer_name FROM orders o WHERE ${access.clause})
+    `).get(...access.params) as { count: number };
     const dormantNoDeals = db.prepare(`
       SELECT COUNT(*) as count FROM customers c
-      WHERE c.status = '沉睡' AND c.company_name NOT IN (SELECT DISTINCT customer_name FROM orders)
-    `).get() as any;
+      WHERE c.status = '沉睡' AND c.company_name NOT IN (SELECT DISTINCT o.customer_name FROM orders o WHERE ${access.clause})
+    `).get(...access.params) as { count: number };
 
     return NextResponse.json({
       ...stats,
@@ -174,9 +177,10 @@ export async function GET(req: NextRequest) {
   // 注意：这是一次"读接口里的写操作"，失败不应该让整个列表 500
   try { applyAutoFlow(db); } catch (e) { console.error("[客户自动流转] 执行失败:", e); }
 
-  let sql = `SELECT c.*, COALESCE((SELECT SUM(o.total_amount) FROM orders o WHERE o.customer_name = c.company_name), 0) as total_deal_amount FROM customers c`;
+  const summary = customerOrderSummary(db, auth);
+  let sql = `SELECT c.*, ${summary.select} FROM customers c`;
   const conditions: string[] = [];
-  const params: string[] = [];
+  const params: string[] = [...summary.params];
 
   if (search) {
     conditions.push("(c.company_name LIKE ? OR c.handler_name LIKE ?)");
@@ -409,7 +413,7 @@ export async function POST(req: NextRequest) {
     insertPointsRecord(db, auth.name!, 5, `认领客户「${(c as any).company_name}」`, "customer_claim", String(id));
     logOperation(auth.name, "认领客户", "customer", String(id), c.company_name);
     const row = db.prepare("SELECT * FROM customers WHERE id = ?").get(id);
-    return NextResponse.json(row);
+    return NextResponse.json(customerOrderProjection(db, auth, row));
   }
 
   // Activate: wake up a 沉睡 customer
@@ -423,7 +427,7 @@ export async function POST(req: NextRequest) {
     db.prepare("UPDATE customers SET claimed_by = ?, status = '跟进中', updated_at = datetime('now') WHERE id = ?").run(auth.name, id);
     insertPointsRecord(db, auth.name!, 8, `激活沉睡客户「${(c as any).company_name}」`, "customer_activate", String(id));
     const row = db.prepare("SELECT * FROM customers WHERE id = ?").get(id);
-    return NextResponse.json(row);
+    return NextResponse.json(customerOrderProjection(db, auth, row));
   }
 
   // Release: admin resets customer to 潜在 (points kept, no deduction)
@@ -449,7 +453,7 @@ export async function POST(req: NextRequest) {
     ).run(id);
     logOperation(auth.name, "释放客户", "customer", String(id), c.company_name);
     const row = db.prepare("SELECT * FROM customers WHERE id = ?").get(id);
-    return NextResponse.json(row);
+    return NextResponse.json(customerOrderProjection(db, auth, row));
   }
 
   // VAT import: batch import selected vat customers
@@ -568,7 +572,7 @@ export async function PATCH(req: NextRequest) {
   db.prepare(`UPDATE customers SET ${sets.join(",")} WHERE id=?`).run(...vals, id);
   logOperation(auth.name, "编辑客户", "customer", String(id));
   const row = db.prepare("SELECT * FROM customers WHERE id = ?").get(id);
-  return NextResponse.json(row);
+  return NextResponse.json(customerOrderProjection(db, auth, row));
 }
 
 // DELETE /api/customers?id=xxx

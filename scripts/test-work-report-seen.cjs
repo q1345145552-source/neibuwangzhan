@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-require-imports -- 隔离 CommonJS 回归脚本使用 Node 原生 require。 */
 // Actual handlers and SQL against fresh in-memory SQLite; no app DB/config or network.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),ts=require('typescript');
 const {DatabaseSync}=require('node:sqlite');const root=path.resolve(__dirname,'..');
@@ -12,6 +13,8 @@ function createHarness(){
  const add=(id,name,rating=0)=>native.prepare("INSERT INTO work_reports(id,employee_name,report_date,completed_items,summary,tomorrow_plan,problems,ai_label,ai_comment,risk_flag,risk_desc,submitted_at,boss_rating) VALUES(?,?,?,'[\"完成甲\",{\"text\":\"完成乙\",\"href\":\"/orders/fixture\"}]','总结内容','计划内容','问题内容','优秀','AI简评',1,'风险说明','version-1',?)").run(id,name,date,rating);add(1,'Bam');add(2,'Ing',4);
  boss.publishBossSubmission(db,'report',1,'Bam','测试提交');
  const deps={'next/server':{NextResponse:{json:(body,init)=>Response.json(body,init)}},'@/lib/auth':{verifyAuth:async()=>actor,isStaff:u=>['admin','employee'].includes(u.role)},'@/lib/db':{getDb:()=>db,logOperation(){}},'@/lib/work-report-seen':seen,'@/lib/submission-todos':submissionTodos,'@/lib/req':{readJson:r=>r.json()},'@/lib/boss-submissions':boss,'@/lib/boss-submission-types':types,'@/lib/work-report-sync':{completeWorkReportTodos(){},pendingWorkReportDates(){return[]}},'@/lib/time':{bangkokToday:()=>date},'@/lib/deepseek':{analyzeWorkReport:async()=>({label:'正常',comment:'测试',risk:false})},'@/lib/work-report-items':load('src/lib/work-report-items.ts'),'@/lib/notification-types':{WORK_REPORT_RETURN_TITLE:'日报退回'}};
+ // 老板 2026 年 12 月 2 日定：结构化订单快照按当前权限；原日报审核/退回测试增加真实纯投影依赖。
+ Object.assign(deps,require('./commission-13-harness.cjs').orderEntryDependencies(load,{canViewOrder:()=>true,canViewOrderMoney:()=>true}));
  const routes={item:load('src/app/api/work-reports/[id]/route.ts',deps),list:load('src/app/api/work-reports/route.ts',deps),board:load('src/app/api/work-reports/board/route.ts',deps)};
  return{native,db,date,deps,setActor(value){actor=value},fail(value){fail=value},call:async(key='item',method='GET',body,id=1,query='?date='+date)=>{const response=await routes[key][method](new Request('http://fixture/api/'+key+query,{method,...(body===undefined?{}:{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})}),{params:Promise.resolve({id:String(id)})});return{status:response.status,body:await response.json()}}};
 }

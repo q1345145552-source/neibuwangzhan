@@ -1,3 +1,4 @@
+import { reportOrderProjection } from "@/lib/order-entry-access";
 import { withWorkReportSeen } from "@/lib/work-report-seen";
 import { publishBossSubmission } from "@/lib/boss-submissions";
 import { NextRequest, NextResponse } from "next/server";
@@ -52,7 +53,7 @@ export async function GET(req: NextRequest) {
   const rows = isAdmin
     ? db.prepare("SELECT * FROM work_reports ORDER BY report_date DESC, id DESC").all()
     : db.prepare("SELECT * FROM work_reports WHERE employee_name = ? ORDER BY report_date DESC, id DESC").all(auth.name);
-  return NextResponse.json(withWorkReportSeen(db, rows as any[]), {headers:{"Cache-Control":"private, no-store"}});
+  return NextResponse.json(withWorkReportSeen(db, rows as Parameters<typeof withWorkReportSeen>[1]).map(row => reportOrderProjection(db, auth, row)), {headers:{"Cache-Control":"private, no-store"}});
 }
 
 // POST /api/work-reports — 今日、昨日，或系统已派补交待办对应的历史日期
@@ -112,5 +113,5 @@ export async function POST(req: NextRequest) {
     console.error("[日报AI评估] 失败:", e);
   }
 
-  return NextResponse.json(db.prepare("SELECT * FROM work_reports WHERE id = ?").get(reportId), { status: 201 });
+  return NextResponse.json(reportOrderProjection(db, auth, db.prepare("SELECT * FROM work_reports WHERE id = ?").get(reportId) as object), { status: 201 });
 }

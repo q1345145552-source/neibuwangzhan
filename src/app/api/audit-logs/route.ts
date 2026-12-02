@@ -1,3 +1,4 @@
+import { auditOrderProjection } from "@/lib/order-entry-access";
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { verifyAuth, isStaff } from "@/lib/auth";
@@ -26,5 +27,6 @@ export async function GET(req: NextRequest) {
   sql += " ORDER BY created_at DESC LIMIT ?";
   params.push(limit);
 
-  return NextResponse.json(db.prepare(sql).all(...params));
+  const rows = db.prepare(sql).all(...params) as Record<string, unknown>[];
+  return NextResponse.json(rows.map(row => auditOrderProjection(db, auth, row)).filter(Boolean));
 }

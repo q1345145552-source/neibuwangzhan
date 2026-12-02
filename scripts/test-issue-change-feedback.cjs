@@ -1,9 +1,11 @@
 #!/usr/bin/env node
+/* eslint-disable @typescript-eslint/no-require-imports -- 隔离 CommonJS 回归脚本使用 Node 原生 require。 */
 // Actual issue/center/unread handlers, simulated auth and query objects only. Never opens SQLite.
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict'),ts=require('typescript');
 const {createRetellFeedbackHarness,types}=require('./test-announcement-retell-feedback.cjs');
 const root=path.resolve(__dirname,'..'),copy=x=>JSON.parse(JSON.stringify(x));
 function load(file,deps={}){const exports={};vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(root,file),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,URL,Response,Date,require(name){if(Object.hasOwn(deps,name))return deps[name];throw Error('Forbidden dependency '+name);}});return exports;}
+// 老板 2026 年 12 月 2 日定：本通知用例的合成订单视为已授权；拒绝和脱敏由真实路由test-commission-13覆盖。
 const owners=load('src/lib/chat-todo-issue-card.ts');
 function createIssueChangeHarness(){
  const h=createRetellFeedbackHarness(),db=h.db,prepare=db.prepare.bind(db),transaction=db.transaction.bind(db),tickets=new Map();
@@ -20,7 +22,7 @@ function createIssueChangeHarness(){
    return fallback.run(...a);
   }
  };};
- const route=load('src/app/api/issues/route.ts',{'next/server':{NextResponse:{json:(b,i)=>Response.json(b,i)}},'@/lib/auth':{verifyAuth:async()=>h.actor,isStaff:a=>['admin','employee'].includes(a.role)},'@/lib/db':{getDb:()=>db,logOperation(...args){assert(locks>0);h.logs.push({args:copy(args)});}},'@/lib/req':load('src/lib/req.ts'),'@/lib/chat-todo-issue-card':owners});
+ const route=load('src/app/api/issues/route.ts',{'next/server':{NextResponse:{json:(b,i)=>Response.json(b,i)}},'@/lib/auth':{verifyAuth:async()=>h.actor,isStaff:a=>['admin','employee'].includes(a.role)},'@/lib/db':{getDb:()=>db,logOperation(...args){assert(locks>0);h.logs.push({args:copy(args)});}},'@/lib/req':load('src/lib/req.ts'),'@/lib/chat-todo-issue-card':owners,...require('./commission-13-harness.cjs').orderEntryDependencies(load,{canViewOrder:()=>true,orderAccessResponse:()=>null})});
  h.callIssues=async(method='GET',body,query='')=>{const req=new Request('http://mock/api/issues'+query,{method,...(body===undefined?{}:{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})});const response=await route[method](req);return{response,status:response.status,body:await response.json()};};
  return h;
 }

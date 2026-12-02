@@ -1,3 +1,4 @@
+import { problemOrderProjection } from "@/lib/order-entry-access";
 import { NextRequest, NextResponse } from "next/server";
 import { getDb, generateProblemNumber, logOperation, sendNotification } from "@/lib/db";
 import { verifyAuth, isStaff } from "@/lib/auth";
@@ -34,7 +35,7 @@ export async function GET(req: NextRequest) {
   sql += " ORDER BY CASE priority WHEN '紧急' THEN 0 ELSE 1 END, created_at DESC";
 
   const rows = db.prepare(sql).all(...params);
-  return NextResponse.json(rows);
+  return NextResponse.json(rows.map(row => problemOrderProjection(db, auth, row)));
 }
 
 // POST /api/problems — 新建问题（自动生成问题编号）

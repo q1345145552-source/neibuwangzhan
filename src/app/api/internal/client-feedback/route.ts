@@ -1,3 +1,4 @@
+import { orderAccessScope, orderAccessResponse } from "@/lib/order-access";
 import { NextRequest, NextResponse } from "next/server";
 import { verifyAuth, isStaff } from "@/lib/auth";
 import { readJson } from "@/lib/req";
@@ -14,6 +15,7 @@ export async function POST(req: NextRequest) {
   const { order_id, overall, attitude, speed, professionalism, comment } = body;
 
   if (!order_id) return NextResponse.json({ error: "缺少订单编号" }, { status: 400 });
+  const denied = orderAccessResponse(db, auth, String(order_id)); if (denied) return denied;
   const o = Number(overall) || 3;
   const a = Number(attitude) || 3;
   const sp = Number(speed) || 3;
@@ -60,11 +62,13 @@ export async function GET(req: NextRequest) {
   if (auth.role === "client") return NextResponse.json({ error: "无权限" }, { status: 403 });
   const db = getDb();
   const order_id = req.nextUrl.searchParams.get("order_id") || "";
-  let records: any[];
+  const scope = orderAccessScope(db, auth);
+  let records: unknown[];
   if (order_id) {
+    const denied = orderAccessResponse(db, auth, order_id); if (denied) return denied;
     records = db.prepare("SELECT * FROM client_feedback WHERE order_id = ? ORDER BY created_at DESC").all(order_id);
   } else {
-    records = db.prepare("SELECT * FROM client_feedback ORDER BY created_at DESC LIMIT 100").all();
+    records = db.prepare(`SELECT f.* FROM client_feedback f WHERE ${auth.role === "employee" ? `f.order_id IN (SELECT o.id FROM orders o WHERE ${scope.clause})` : "1=1"} ORDER BY f.created_at DESC LIMIT 100`).all(...scope.params);
   }
   return NextResponse.json({ records });
 }

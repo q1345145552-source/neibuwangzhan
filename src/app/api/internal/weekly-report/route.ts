@@ -1,3 +1,4 @@
+import { orderAccessScope } from "@/lib/order-access";
 import { NextRequest, NextResponse } from "next/server";
 import { getDb, isAgencyEnabled } from "@/lib/db";
 import { verifyAuth, isStaff } from "@/lib/auth";
@@ -11,14 +12,18 @@ export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const from = searchParams.get("from") || "";
   const to = searchParams.get("to") || "";
-  const limit = parseInt(searchParams.get("limit") || "20");
+  const scope = orderAccessScope(db, auth);
 
   // 1. Order steps completed by assignee
   let orderSql = "SELECT assignee, COUNT(*) as cnt FROM order_steps WHERE status = '已完成'";
-  const orderParams: any[] = [];
+  const orderParams: unknown[] = [];
+  if (auth.role === "employee") {
+    orderSql = `SELECT ? AS assignee, COUNT(*) as cnt FROM order_steps WHERE status = '已完成' AND order_access_has_name(assignee, ?) = 1 AND order_id IN (SELECT o.id FROM orders o WHERE ${scope.clause})`;
+    orderParams.push(auth.name, auth.name.trim().toLowerCase(), ...scope.params);
+  }
   if (from) { orderSql += " AND completed_at >= ?"; orderParams.push(from); }
   if (to) { orderSql += " AND completed_at <= ?"; orderParams.push(to + " 23:59:59"); }
-  orderSql += " GROUP BY assignee ORDER BY cnt DESC";
+  orderSql += auth.role === "employee" ? " GROUP BY 1 ORDER BY cnt DESC" : " GROUP BY assignee ORDER BY cnt DESC";
   const orderStats: { assignee: string; cnt: number }[] = db.prepare(orderSql).all(...orderParams) as any[];
 
   // 机构业务总开关：关闭时不统计达人评估和签订合同
@@ -26,7 +31,8 @@ export async function GET(req: NextRequest) {
 
   // 2. Influencer evaluations by evaluated_by
   let evalSql = "SELECT evaluated_by as assignee, COUNT(*) as cnt FROM influencer_evaluations WHERE 1=1";
-  const evalParams: any[] = [];
+  const evalParams: unknown[] = [];
+  if (auth.role === "employee") { evalSql += " AND evaluated_by = ?"; evalParams.push(auth.name); }
   if (from) { evalSql += " AND created_at >= ?"; evalParams.push(from); }
   if (to) { evalSql += " AND created_at <= ?"; evalParams.push(to + " 23:59:59"); }
   evalSql += " GROUP BY evaluated_by ORDER BY cnt DESC";
@@ -34,7 +40,8 @@ export async function GET(req: NextRequest) {
 
   // 3. Contracts created (from influencers.created_by via join)
   let contractSql = "SELECT i.created_by as assignee, COUNT(*) as cnt FROM contracts c JOIN influencers i ON c.influencer_id = i.id WHERE 1=1";
-  const contractParams: any[] = [];
+  const contractParams: unknown[] = [];
+  if (auth.role === "employee") { contractSql += " AND i.created_by = ?"; contractParams.push(auth.name); }
   if (from) { contractSql += " AND c.created_at >= ?"; contractParams.push(from); }
   if (to) { contractSql += " AND c.created_at <= ?"; contractParams.push(to + " 23:59:59"); }
   contractSql += " GROUP BY i.created_by ORDER BY cnt DESC";
@@ -42,7 +49,8 @@ export async function GET(req: NextRequest) {
 
   // 4. Issues resolved by resolved_by
   let issueSql = "SELECT resolved_by as assignee, COUNT(*) as cnt FROM issue_tickets WHERE status = '已解决'";
-  const issueParams: any[] = [];
+  const issueParams: unknown[] = [];
+  if (auth.role === "employee") { issueSql += " AND resolved_by = ?"; issueParams.push(auth.name); }
   if (from) { issueSql += " AND resolved_at >= ?"; issueParams.push(from); }
   if (to) { issueSql += " AND resolved_at <= ?"; issueParams.push(to + " 23:59:59"); }
   issueSql += " GROUP BY resolved_by ORDER BY cnt DESC";

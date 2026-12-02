@@ -1,3 +1,4 @@
+import { customerOrderSummary } from "@/lib/order-entry-access";
 import { NextRequest, NextResponse } from "next/server";
 import { verifyAuth, isStaff } from "@/lib/auth";
 import { getDb } from "@/lib/db";
@@ -43,7 +44,8 @@ export async function GET(
     )
   `);
 
-  const customer = db.prepare("SELECT c.*, COALESCE((SELECT SUM(o.total_amount) FROM orders o WHERE o.customer_name = c.company_name), 0) as total_deal_amount FROM customers c WHERE c.id = ?").get(id);
+  const summary = customerOrderSummary(db, auth);
+  const customer = db.prepare(`SELECT c.*, ${summary.select} FROM customers c WHERE c.id = ?`).get(...summary.params, id);
   if (!customer) return NextResponse.json({ error: "客户不存在" }, { status: 404 });
 
   const follow_ups = db.prepare("SELECT * FROM customer_follow_ups WHERE customer_id = ? ORDER BY created_at DESC").all(id);

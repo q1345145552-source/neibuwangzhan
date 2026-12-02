@@ -37,13 +37,15 @@ db.exec(`
  CREATE TABLE employee_files(filename TEXT,original_name TEXT,employee_id INTEGER);
  INSERT INTO employee_files VALUES('personnel.pdf','商标员工合同.pdf',2);
 `);
+// 老板 2026 年 12 月 2 日定：搜索只给员工看可见订单；夹具补齐共用权限关联表。
+db.exec(`ALTER TABLE orders ADD COLUMN sub_service_type TEXT DEFAULT ''; CREATE TABLE finances(order_id TEXT,type TEXT,created_by TEXT,slip_file TEXT); CREATE TABLE order_steps(order_id TEXT,assignee TEXT); CREATE TABLE certificates(order_id TEXT,file_url TEXT); CREATE TABLE step_notes(order_id TEXT,content TEXT);`);
 const {ensureWorkspaceSchema}=require('../src/lib/workspace-schema.ts'); ensureWorkspaceSchema(db);ensureWorkspaceSchema(db);
 const data=require('../src/lib/workspace-data.ts');
 const user={id:1,name:'甲',role:'employee'}, other={id:2,name:'乙',role:'employee'}, admin={id:3,name:'老板',role:'admin'};
 const own=data.personalWorkspace(db,user);assert.deepEqual(own.groups.map(g=>g.type),['meetings','reports','todos','orders']);
 for(const group of own.groups) assert.equal(group.items.length,1,group.type);
 const results=data.globalSearch(db,user,'商标');assert.equal(results.length,7);assert.ok(results.every(g=>g.items.length>0));
-assert.equal(results.find(g=>g.type==='meetings').items.length,1);assert.equal(results.find(g=>g.type==='reports').items.length,1);assert.equal(results.find(g=>g.type==='todos').items.length,1);assert.equal(results.find(g=>g.type==='orders').items.length,2);assert.equal(results.find(g=>g.type==='customers').items.length,2);
+assert.equal(results.find(g=>g.type==='meetings').items.length,1);assert.equal(results.find(g=>g.type==='reports').items.length,1);assert.equal(results.find(g=>g.type==='todos').items.length,1);assert.equal(results.find(g=>g.type==='orders').items.length,1);assert.equal(results.find(g=>g.type==='customers').items.length,2);
 assert.ok(!results.find(g=>g.type==='files').items.some(r=>r.id==='personnel.pdf'));
 assert.ok(data.globalSearch(db,user,'不存在xyz').every(g=>g.items.length===0));
 assert.ok(data.globalSearch(db,user,"%' OR 1=1 --").every(g=>g.items.length===0));
