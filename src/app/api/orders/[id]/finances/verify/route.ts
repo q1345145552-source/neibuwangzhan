@@ -4,6 +4,7 @@ import { getDb, logOperation } from "@/lib/db";
 import { verifyAuth, isStaff } from "@/lib/auth";
 import { readJson } from "@/lib/req";
 import { notifyIncomeNotArrived } from "@/lib/order-alerts";
+import { runCommissionCheck } from "@/lib/commissions";
 
 // POST /api/orders/[id]/finances/verify — 老板核对收入到账
 // body: { finance_id, action: 'arrived'|'not_arrived', note? }
@@ -43,6 +44,12 @@ export async function POST(
   const now = new Date().toISOString();
   db.prepare("UPDATE finances SET status = ?, verify_by = ?, verify_at = ?, verify_note = ? WHERE id = ?").run(status, auth.name, now, verifyNote, Number(finance_id));
   logOperation(auth.name, action === "arrived" ? "收入到账" : "收入未到账", "finance", String(finance_id), verifyNote);
+  // 管理员确认到账后复用原成交检查，让员工刷新即可看到已成交；不在员工的只读接口里写返佣。
+  // 算法、幂等和工资单锁定规则完全由原检查负责；失败仍由原定时任务重试，不撤销已成功的核对。
+  if (action === "arrived") {
+    try { runCommissionCheck(Date.now(), auth.name); }
+    catch (error) { console.error("[finances] 到账后返佣检查失败，等待定时重试:", error); }
+  }
   // 未到账：告诉录入人和负责人去问客户（提醒失败不影响核对结果）
   if (action === "not_arrived") {
     try { notifyIncomeNotArrived(db, id, Number(finance_id), auth.name || ""); } catch (error) { console.error("[finances] 未到账提醒失败:", error); }
