@@ -618,6 +618,10 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
 
   const handleSaveOrder = async () => {
     if (!order) return;
+    if (user?.role === "admin" && editFields.responsible_person !== order.responsible_person && !String(editFields.responsible_person ?? "").trim()) {
+      setError("请选择负责人");
+      return;
+    }
     const reassignTo = order.sub_service_type === UNCLASSIFIED_SUB
       ? businessTypes.find(b => b.id === Number(editFields.business_type_id) && b.name !== "待分类") : undefined;
     if (reassignTo && (subServices[reassignTo.id] || []).length > 0 && !editFields.sub_service_type) {
@@ -905,14 +909,14 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
                 <div>
                   <label className="text-xs text-[var(--muted-foreground)]">负责人</label>
                   {/* 原来是手打的文本框，打错一个字就对不上人（「我的环节」、月报都按名字认）；改成从员工里选（2026-10-16） */}
-                  <select value={editFields.responsible_person || ""} onChange={(e) => setEditFields(prev => ({ ...prev, responsible_person: e.target.value }))} className="mt-1 w-full h-9 rounded-md border border-[var(--border)] bg-[var(--background)] px-3 text-sm text-[var(--foreground)] outline-none focus:border-[var(--ring)]">
+                  {user?.role === "admin" ? <select aria-label="负责人" value={editFields.responsible_person || ""} onChange={(e) => setEditFields(prev => ({ ...prev, responsible_person: e.target.value }))} className="mt-1 w-full h-9 rounded-md border border-[var(--border)] bg-[var(--background)] px-3 text-sm text-[var(--foreground)] outline-none focus:border-[var(--ring)]">
                     <option value="">还没人负责</option>
                     {/* 老单上手打的名字、几个人写在一起、已离职的人不在员工列表里：保留原值可选，不会被改掉 */}
                     {(editFields.responsible_person || "").trim() && !employees.some(emp => emp.role !== "client" && emp.name === editFields.responsible_person) && (
                       <option value={editFields.responsible_person || ""}>{editFields.responsible_person}（原来填的）</option>
                     )}
                     {employees.filter(emp => emp.role !== "client").map(emp => <option key={emp.id} value={emp.name}>{emp.name}</option>)}
-                  </select>
+                  </select> : <p className="mt-1 py-2 text-sm" data-order-owner>{order.responsible_person || "还没人负责"}</p>}
                 </div>
                 <div>
                   <label className="text-xs text-[var(--muted-foreground)]">金额</label>

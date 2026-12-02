@@ -150,11 +150,13 @@ export async function POST(req: NextRequest) {
   const id = `ORD-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
   const now = new Date().toISOString();
   const ssType = sub_service_type || "";
-  // 负责人只能是员工：客户账号的名字不收（2026-10-16）
-  const rp = String(responsible_person || "").trim();
-  if (rp && db.prepare("SELECT 1 FROM employees WHERE name = ? AND role = 'client'").get(rp)
-    && !db.prepare("SELECT 1 FROM employees WHERE name = ? AND role IN ('admin','employee')").get(rp)) {
-    return NextResponse.json({ error: "负责人只能选员工" }, { status: 400 });
+  // 老板 2026-12-02：员工建单强制归自己，管理员必须选择在岗员工或管理员。
+  const rp = auth.role === "admin" ? String(responsible_person ?? "").trim() : auth.name;
+  if (!rp.trim()) return NextResponse.json({ error: "请选择负责人" }, { status: 400 });
+  if (auth.role === "admin" && !db.prepare(
+    "SELECT 1 FROM employees WHERE name = ? AND role IN ('admin','employee') AND status IN ('在职','试用期','待离职')"
+  ).get(rp)) {
+    return NextResponse.json({ error: "负责人只能选在职员工或管理员" }, { status: 400 });
   }
   // 「待分类」只给客户站、商城转来的单用：员工手建的待分类单改派不了，只能取消重建（2026-10-16）
   const btRow = db.prepare("SELECT name FROM business_types WHERE id = ?").get(Number(business_type_id)) as { name: string } | undefined;
@@ -191,7 +193,7 @@ export async function POST(req: NextRequest) {
     const insertAll = db.transaction(() => {
       if (customer.create) createOrderCustomer(db, customer.name, auth.name || "", id);
       if (account && !account.known) rememberGroupName(db, account, auth.name || "");
-      const insParams = [id, customer.name, business_type_id, ssType, address_type || "client", monthly_rent || 0, responsible_person || "", description || "", total_amount || 0, currency || "CNY", trademark_name || "", now, now];
+      const insParams = [id, customer.name, business_type_id, ssType, address_type || "client", monthly_rent || 0, rp, description || "", total_amount || 0, currency || "CNY", trademark_name || "", now, now];
       db.prepare(
         "INSERT INTO orders (id, customer_name, business_type_id, sub_service_type, address_type, monthly_rent, status, responsible_person, description, total_amount, currency, trademark_name, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, '待处理', ?, ?, ?, ?, ?, ?, ?)"
       ).run(...insParams);
@@ -217,7 +219,7 @@ export async function POST(req: NextRequest) {
     logOperation(auth.name, "创建订单", "order", id, `客户:${customer.name} 业务线:${business_type_id}${customer.create ? "（客户当场新建）" : ""}`);
 
     // 查找客户池中匹配的客户
-    const poolCustomer = db.prepare("SELECT * FROM customers WHERE company_name = ?").get(customer.name) as any;
+    const poolCustomer = db.prepare("SELECT * FROM customers WHERE company_name = ?").get(customer.name) as { id: number; status: string; claimed_by: string | null } | undefined;
 
     // 自动升级客户状态：跟进中 → 已合作，并给升级加分
     if (poolCustomer && poolCustomer.status === '跟进中') {

@@ -35,7 +35,7 @@ export default function NewOrderPage() {
   const [agentRebate, setAgentRebate] = useState("");
   const [form, setForm] = useState({
     business_type_id: "",
-    responsible_person: "",
+    responsible_person: null as string | null,
     description: "",
     total_amount: "",
     sub_service_type: "",
@@ -92,6 +92,8 @@ export default function NewOrderPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
+    const responsiblePerson = isAdmin ? form.responsible_person ?? user?.name ?? "" : user?.name ?? "";
+    if (!responsiblePerson.trim()) { setError("请选择负责人"); return; }
     if (!account) { setError("请选客户：搜客户群名或登录名，新客户点「开新客户账号」"); return; }
     if (!account.group_name && !groupName.trim()) { setError("这个客户账号还没有客户群名，请补一个"); return; }
     if (!form.business_type_id) { setError("请选择业务线"); return; }
@@ -110,7 +112,7 @@ export default function NewOrderPage() {
         group_name: account.group_name ? undefined : groupName.trim(),
         account_login: accountLoginOf(account),
         business_type_id: Number(form.business_type_id),
-        responsible_person: form.responsible_person,
+        responsible_person: responsiblePerson,
         description: form.description,
         total_amount: amount,
         currency: "CNY",
@@ -208,10 +210,10 @@ export default function NewOrderPage() {
           )}
           <div className="flex flex-col gap-2">
             <Label htmlFor="responsible_person" className="text-sm font-medium">负责人</Label>
-            <select id="responsible_person" name="responsible_person" value={form.responsible_person} onChange={handleChange} className="h-10 rounded-md border border-[var(--border)] bg-[var(--background)] px-3 text-sm text-[var(--foreground)] outline-none focus:border-[var(--ring)] focus:ring-2 focus:ring-[var(--ring)]/20">
+            {isAdmin ? <select id="responsible_person" name="responsible_person" value={form.responsible_person ?? user?.name ?? ""} onChange={handleChange} className="h-10 rounded-md border border-[var(--border)] bg-[var(--background)] px-3 text-sm text-[var(--foreground)] outline-none focus:border-[var(--ring)] focus:ring-2 focus:ring-[var(--ring)]/20">
               <option value="">选择负责人</option>
-              {employees.filter((e) => e.role !== "client").map((e) => <option key={e.id} value={e.name}>{e.name}</option>)}
-            </select>
+              {employees.filter((e) => (e.role === "employee" || e.role === "admin") && ["在职", "试用期", "待离职"].includes(e.status || "")).map((e) => <option key={e.id} value={e.name}>{e.name}</option>)}
+            </select> : <p id="responsible_person" className="min-h-10 py-2 text-sm">{user?.name || "—"}</p>}
           </div>
           <div className="flex flex-col gap-2">
             <Label htmlFor="total_amount" className="text-sm font-medium">金额（人民币）</Label>

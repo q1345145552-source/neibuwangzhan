@@ -173,15 +173,24 @@ await check('订单列表给员工带进度、收款、客户站单号；客户�
   assert.ok(Array.isArray(cr.json) && (cr.json as Record<string, unknown>[]).every(x => x.progress === undefined && x.payment === undefined && x.source_order_no === undefined));
 });
 
-await check('负责人只能是员工：填客户账号名字被拦，填员工、清空都可以；老单原样保存不受影响；建单也拦', async () => {
+// 老板 2026 年 12 月 2 日定：员工建单只能归自己，只有管理员能改负责人，且不能清空。
+await check('负责人新规：员工越权被拒、原值可存；管理员可改不可清空；员工建单归自己', async () => {
   const o = order(TM, A.name, [['方案确认', '进行中', '']]);
   db.prepare("INSERT INTO employees (name, email, role, password, must_change_password, status) VALUES ('客户丁','clientd@example.invalid','client','x',0,'在职')").run();
-  assert.equal((await call(orderRoute.PATCH as never, A, 'PATCH', `/api/orders/${o}`, { responsible_person: '客户丁' }, o)).status, 400);
+  for (const owner of ['客户丁', B.name, '']) {
+    const r = await call(orderRoute.PATCH as never, A, 'PATCH', `/api/orders/${o}`, { responsible_person: owner }, o);
+    assert.equal(r.status, 403); assert.equal(r.json.error, '只有管理员能修改负责人');
+  }
   const legacy = order(TM, '客户丁', [['方案确认', '进行中', '']]);
   assert.equal((await call(orderRoute.PATCH as never, A, 'PATCH', `/api/orders/${legacy}`, { responsible_person: '客户丁', description: '改备注' }, legacy)).status, 200, '负责人没变，照常能保存别的');
-  assert.equal((await call(ordersRoute.POST as never, A, 'POST', '/api/orders', { customer_name: 'x', business_type_id: bt('社保开户'), responsible_person: '客户丁' })).status, 400);
-  assert.equal((await call(orderRoute.PATCH as never, A, 'PATCH', `/api/orders/${o}`, { responsible_person: B.name }, o)).status, 200);
-  assert.equal((await call(orderRoute.PATCH as never, A, 'PATCH', `/api/orders/${o}`, { responsible_person: '' }, o)).status, 200);
+  assert.equal((await call(orderRoute.PATCH as never, admin, 'PATCH', `/api/orders/${o}`, { responsible_person: '客户丁' }, o)).status, 400);
+  assert.equal((await call(orderRoute.PATCH as never, admin, 'PATCH', `/api/orders/${o}`, { responsible_person: B.name }, o)).status, 200);
+  const cleared = await call(orderRoute.PATCH as never, admin, 'PATCH', `/api/orders/${o}`, { responsible_person: '' }, o);
+  assert.equal(cleared.status, 400); assert.equal(cleared.json.error, '请选择负责人');
+  const customer = '负责人建单测试客户';
+  db.prepare("INSERT INTO customers(company_name,status) VALUES (?,'跟进中')").run(customer);
+  const created = await call(ordersRoute.POST as never, A, 'POST', '/api/orders', { customer_name: customer, business_type_id: bt('社保开户'), responsible_person: B.name });
+  assert.equal(created.status, 201); assert.equal(created.json.responsible_person, A.name);
 });
 
 console.log(`SUMMARY ${pass}/${pass + fail} passed`);

@@ -91,6 +91,14 @@ export async function PATCH(
   if (!existing) return NextResponse.json({ error: "订单不存在" }, { status: 404 });
 
   const body = await readJson(req);
+  // 老板 2026-12-02：负责人真正变化才算修改；原值随表单带回时不写此列，保留老单（含空值）的原样。
+  const previousOwner = (existing as { responsible_person: string | null }).responsible_person;
+  const ownerChanged = body.responsible_person !== undefined && String(body.responsible_person ?? "") !== String(previousOwner ?? "");
+  const nextOwner = String(body.responsible_person ?? "").trim();
+  if (ownerChanged && auth.role !== "admin") {
+    return NextResponse.json({ error: "只有管理员能修改负责人" }, { status: 403 });
+  }
+  if (ownerChanged && !nextOwner) return NextResponse.json({ error: "请选择负责人" }, { status: 400 });
   // Native sales have immutable purchased scope and a separate invoice. A generic
   // fulfillment edit must not become a second pricing/cancellation/assignment writer.
   const commerce = (existing as { source_system?: string }).source_system === "commerce";
@@ -230,15 +238,13 @@ export async function PATCH(
     fields.push("business_type_id = ?", "sub_service_type = ?", "address_type = ?", "status = ?");
     values.push(reassign.businessTypeId, reassign.subServiceType, reassign.addressType, "进行中");
   } else if (body.business_type_id !== undefined) { fields.push("business_type_id = ?"); values.push(Number(body.business_type_id)); }
-  if (body.responsible_person !== undefined) {
+  if (ownerChanged) {
     // 负责人只能是员工：客户账号的名字不收（同步骤经办人的规矩，2026-10-16）；只在真改了的时候查，老单原样保存不受影响
-    const rp = String(body.responsible_person || "").trim();
-    const unchanged = rp === String((existing as { responsible_person?: string | null }).responsible_person || "").trim();
-    if (rp && !unchanged && db.prepare("SELECT 1 FROM employees WHERE name = ? AND role = 'client'").get(rp)
-      && !db.prepare("SELECT 1 FROM employees WHERE name = ? AND role IN ('admin','employee')").get(rp)) {
+    if (db.prepare("SELECT 1 FROM employees WHERE name = ? AND role = 'client'").get(nextOwner)
+      && !db.prepare("SELECT 1 FROM employees WHERE name = ? AND role IN ('admin','employee')").get(nextOwner)) {
       return NextResponse.json({ error: "负责人只能选员工" }, { status: 400 });
     }
-    fields.push("responsible_person = ?"); values.push(body.responsible_person);
+    fields.push("responsible_person = ?"); values.push(nextOwner);
   }
   if (body.description !== undefined) { fields.push("description = ?"); values.push(body.description); }
   if (writeAmount) { fields.push("total_amount = ?"); values.push(storefrontAmount ? storefrontAmount.amount : Number(body.total_amount)); }
@@ -358,7 +364,10 @@ export async function PATCH(
       if (claim) notifyNextStep(db, id, claim.step_order, auth.name || "");
     } catch (error) { console.error("[orders] 改派后下一步提醒失败:", error); }
   }
-  logOperation(auth.name, reassign ? "待分类改派" : "修改订单", "order", id, reassign ? JSON.stringify(reassign) : `${fields.join(",")}`);
+  const ownerDetail = ownerChanged ? ` responsible_person: ${previousOwner || "（空）"} → ${nextOwner}` : "";
+  logOperation(auth.name, reassign ? "待分类改派" : "修改订单", "order", id,
+    (reassign ? JSON.stringify(reassign) : fields.join(",")) + ownerDetail,
+    ownerChanged ? previousOwner ?? "" : undefined, ownerChanged ? nextOwner : undefined, ownerChanged ? "responsible_person" : undefined);
   if (storefrontAmount) logOperation(auth.name, "改同步单金额", "order", id, `${Number(current.total_amount)} → ${storefrontAmount.amount} ${current.currency || "CNY"}（业务系统账单一起改）`);
   return NextResponse.json(result.order);
 }
