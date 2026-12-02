@@ -93,6 +93,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
   }, [user, isClient]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [reassignMessage, setReassignMessage] = useState("");
   const [sidebarTab, setSidebarTab] = useState<"finances" | "docs">("finances");
   const [showCancelModal, setShowCancelModal] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
@@ -591,6 +592,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
   const startEdit = () => {
     try {
       if (!order) return;
+      setReassignMessage("");
       setEditFields({
         customer_name: order.customer_name,
         business_type_id: order.business_type_id,
@@ -644,7 +646,8 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
     setError("");
     try {
       // 带上打开页面时看到的金额：别人刚改过金额时，客户站来的单不会被这张旧页面改回去（2026-11-10）
-      await updateOrder(id, { ...editFields, expected_total_amount: editOriginalAmount, ...(customerChanged ? { customer_name: nextCustomer, new_customer: editNewCustomer && !knownCustomer } : order.source_system ? {} : { customer_name: order.customer_name }) });
+      const updated = await updateOrder(id, { ...editFields, expected_total_amount: editOriginalAmount, ...(customerChanged ? { customer_name: nextCustomer, new_customer: editNewCustomer && !knownCustomer } : order.source_system ? {} : { customer_name: order.customer_name }) });
+      setReassignMessage(updated.reassign_message || "");
       setEditingOrder(false);
       reload();
     } catch (err) {
@@ -728,6 +731,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
 
   return (
     <div className="flex flex-col gap-6">
+      {reassignMessage && <p role="status" className="rounded-lg border border-[var(--border)] px-4 py-3 text-sm text-[var(--success)]">{reassignMessage}</p>}
       {error && (
         <div className="rounded-lg border border-[var(--destructive)] bg-[color-mix(in_oklch,var(--destructive),var(--background)_92%)] px-4 py-3 text-sm text-[var(--destructive)] flex items-center justify-between">
           <span>{error}</span>
@@ -863,7 +867,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
                 )}
                 <div>
                   <label className="text-xs text-[var(--muted-foreground)]">业务线</label>
-                  <select value={editFields.business_type_id || ""} onChange={(e) => {
+                  <select aria-label="业务线" value={editFields.business_type_id || ""} onChange={(e) => {
                     const businessTypeId = Number(e.target.value);
                     setEditFields(prev => {
                       if (order.sub_service_type !== UNCLASSIFIED_SUB) return { ...prev, business_type_id: businessTypeId };
@@ -887,7 +891,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
                       {options.length > 0 && (
                         <div>
                           <label className="text-xs text-[var(--muted-foreground)]">具体服务</label>
-                          <select value={editFields.sub_service_type || ""} onChange={(e) => setEditFields(prev => ({ ...prev, sub_service_type: e.target.value }))} className="mt-1 w-full h-9 rounded-md border border-[var(--border)] bg-[var(--background)] px-3 text-sm text-[var(--foreground)] outline-none focus:border-[var(--ring)]">
+                          <select aria-label="具体服务" value={editFields.sub_service_type || ""} onChange={(e) => setEditFields(prev => ({ ...prev, sub_service_type: e.target.value }))} className="mt-1 w-full h-9 rounded-md border border-[var(--border)] bg-[var(--background)] px-3 text-sm text-[var(--foreground)] outline-none focus:border-[var(--ring)]">
                             <option value="">请选择</option>
                             {options.map(o => <option key={o.key} value={o.key}>{o.label}</option>)}
                           </select>

@@ -474,7 +474,7 @@ export async function updateOrder(id: string, data: Partial<{ customer_name: str
   });
   const updateData = await res.json();
   if (!res.ok) throw new Error(updateData.error || "更新订单失败");
-  return updateData as Order;
+  return updateData as Order & { reassign_message?: string };
 }
 
 // 确认订单（2026-10-19）：客户网站来的单确认后才能开始办理，同一笔客户订单拆出的几张一起确认

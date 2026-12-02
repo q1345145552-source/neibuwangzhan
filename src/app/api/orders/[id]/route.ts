@@ -289,7 +289,7 @@ export async function PATCH(
   values.push(id);
 
   const sql = `UPDATE orders SET ${fields.join(", ")} WHERE id = ?`;
-  let result: { queued: number; order: unknown };
+  let result: { queued: number; order: Record<string, unknown> };
   try {
     result = db.transaction(() => {
       // 等业务系统回话那几秒，这张单可能被别人改了：
@@ -314,9 +314,16 @@ export async function PATCH(
       }
       if (newCustomer) createOrderCustomer(db, newCustomer, auth.name || "", id);
       if (reassign) {
-        const fresh = db.prepare("SELECT sub_service_type, status FROM orders WHERE id = ?").get(id) as { sub_service_type: string; status: string };
+        const fresh = db.prepare("SELECT sub_service_type, status, responsible_person FROM orders WHERE id = ?").get(id) as { sub_service_type: string; status: string; responsible_person: string | null };
         if (fresh.sub_service_type !== UNCLASSIFIED_SUB) throw new ReassignConflict("这张单已经改派过了，请刷新页面");
         if (fresh.status === "客户取消") throw new ReassignConflict("已取消的单不能改派");
+        // 管理员手选负责人时优先保存所选的人；否则按事务内最新值自动归属，失败与步骤、进度一起回滚。
+        if (!ownerChanged && !fresh.responsible_person?.trim()) {
+          db.prepare("UPDATE orders SET responsible_person = ? WHERE id = ?").run(auth.name, id);
+          logOperation(auth.name, "修改订单", "order", id,
+            `领取时自动设负责人 responsible_person: ${fresh.responsible_person || "（空）"} → ${auth.name}`,
+            fresh.responsible_person ?? "", auth.name, "responsible_person");
+        }
         const steps = db.prepare("SELECT id, step_order, step_name, status FROM order_steps WHERE order_id = ? ORDER BY step_order").all(id) as { id: number; step_order: number; step_name: string; status: string }[];
         const claimName = getOrderStepsWithDocs(0, UNCLASSIFIED_SUB)[1]?.name;
         const claim = steps.find(step => step.step_name === claimName);
@@ -345,7 +352,7 @@ export async function PATCH(
       // 放在进度入队之后，结果里带的才是这次取消对应的进度版本
       const approvedRequests = body.cancel === true ? approvePending(db, id, auth.name) : 0;
       const queued = progressQueued + approvedRequests;
-      return { queued, order: db.prepare("SELECT * FROM orders WHERE id = ?").get(id) };
+      return { queued, order: db.prepare("SELECT * FROM orders WHERE id = ?").get(id) as Record<string, unknown> };
     }).immediate();
   } catch (error) {
     if (error instanceof AmountConflict) return NextResponse.json({ error: error.message }, { status: 409 });
@@ -369,7 +376,7 @@ export async function PATCH(
     (reassign ? JSON.stringify(reassign) : fields.join(",")) + ownerDetail,
     ownerChanged ? previousOwner ?? "" : undefined, ownerChanged ? nextOwner : undefined, ownerChanged ? "responsible_person" : undefined);
   if (storefrontAmount) logOperation(auth.name, "改同步单金额", "order", id, `${Number(current.total_amount)} → ${storefrontAmount.amount} ${current.currency || "CNY"}（业务系统账单一起改）`);
-  return NextResponse.json(result.order);
+  return NextResponse.json({ ...result.order, ...(reassign ? { reassign_message: `改派成功，这张单的负责人是${result.order.responsible_person}` } : {}) });
 }
 
 // DELETE /api/orders/:id
