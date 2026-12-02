@@ -1,3 +1,4 @@
+import { orderAccessResponse } from "@/lib/order-access";
 import { NextRequest, NextResponse } from "next/server";
 import { verifyAuth } from "@/lib/auth";
 import { getDb, logOperation } from "@/lib/db";
@@ -11,6 +12,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (!auth) return NextResponse.json({ error: "未登录" }, { status: 401 });
   if (auth.role !== "admin") return NextResponse.json({ error: "只有管理员能确认收款" }, { status: 403 });
   const { id } = await params;
+  const denied = orderAccessResponse(getDb(), auth, id);
+  if (denied) return denied;
   const db = getDb();
   if (!db.prepare("SELECT 1 FROM orders WHERE id = ?").get(id)) return NextResponse.json({ error: "订单不存在" }, { status: 404 });
   const sourceOrderNo = paymentSourceOf(db, id);

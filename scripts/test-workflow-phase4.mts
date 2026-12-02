@@ -278,7 +278,8 @@ await check('建单：客户管理里没有的不收；员工、管理员都能�
 });
 
 await check('改单：员工建的单改成客户管理里没有的客户不收；没改客户名（老单名字不在客户管理里）照常存；客户站来的单不查', async () => {
-  db.prepare("INSERT INTO orders (id, customer_name, business_type_id, sub_service_type, status, source_system) VALUES ('ORD-P4-LEGACY', '手打的老名字', ?, 'tm-reg', '进行中', '')").run(TM);
+  // 老板 2026 年 12 月 2 日定：客户名编辑测试必须使用甲有权限的单。
+  db.prepare("INSERT INTO orders (id, customer_name, business_type_id, sub_service_type, status, source_system, responsible_person) VALUES ('ORD-P4-LEGACY', '手打的老名字', ?, 'tm-reg', '进行中', '', ?)").run(TM, A.name);
   const keep = await call(orderRoute.PATCH as never, A, 'PATCH', '/api/orders/ORD-P4-LEGACY', { customer_name: '手打的老名字', description: '改备注' }, 'ORD-P4-LEGACY');
   assert.equal(keep.status, 200, JSON.stringify(keep.json));
   const bad = await call(orderRoute.PATCH as never, A, 'PATCH', '/api/orders/ORD-P4-LEGACY', { customer_name: '又一个手打的' }, 'ORD-P4-LEGACY');
@@ -288,7 +289,8 @@ await check('改单：员工建的单改成客户管理里没有的客户不收�
   const created = await call(orderRoute.PATCH as never, A, 'PATCH', '/api/orders/ORD-P4-LEGACY', { customer_name: '改单时新建的公司', new_customer: true }, 'ORD-P4-LEGACY');
   assert.equal(created.status, 200, JSON.stringify(created.json));
   assert.equal((db.prepare("SELECT status FROM customers WHERE company_name='改单时新建的公司'").get() as { status: string }).status, '潜在');
-  const synced = await call(orderRoute.PATCH as never, A, 'PATCH', `/api/orders/${oldSynced}`, { customer_name: '客户站账号改的名' }, oldSynced);
+  assert.equal((await call(orderRoute.PATCH as never, A, 'PATCH', `/api/orders/${oldSynced}`, { customer_name: '客户站账号改的名' }, oldSynced)).status, 403, '老板2026年12月2日：无关员工不能修改同步单');
+  const synced = await call(orderRoute.PATCH as never, admin, 'PATCH', `/api/orders/${oldSynced}`, { customer_name: '客户站账号改的名' }, oldSynced);
   assert.equal(synced.status, 200, JSON.stringify(synced.json));
 });
 

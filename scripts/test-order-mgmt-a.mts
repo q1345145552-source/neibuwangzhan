@@ -55,7 +55,8 @@ const finRow = (id: number) => db.prepare('SELECT * FROM finances WHERE id=?').g
 
 // ---------- 收入只走老板核对 ----------
 const TM = bt('商标');
-const fo = order(TM, 'tm-reg', { steps: [{ name: '方案确认', status: '已完成' }] });
+// 老板 2026 年 12 月 2 日定：财务/流程测试使用员工有权限的订单。
+const fo = order(TM, 'tm-reg', { owner: staff.name, steps: [{ name: '方案确认', status: '已完成' }] });
 const finUrl = `/api/orders/${fo}/finances`;
 
 await check('员工录收入时传「已付」也只会存成「待核对」；支出可以直接录已付', async () => {
@@ -155,12 +156,12 @@ await check('有具体服务的业务线不选子类型建不了单；选了能�
 
 await check('建单后改业务线被拦；给没选服务的老单补选同一套流程的服务可以', async () => {
   const names = getOrderStepsWithDocs(TM, 'tm-reg').map(s => s.name);
-  const tm = order(TM, 'tm-reg', { steps: names.map(n => ({ name: n, status: '待处理' })) });
+  const tm = order(TM, 'tm-reg', { owner: staff.name, steps: names.map(n => ({ name: n, status: '待处理' })) });
   const moved = await call(orderRoute.PATCH as never, staff, 'PATCH', `/api/orders/${tm}`, { business_type_id: FDA }, tm);
   assert.equal(moved.status, 409, JSON.stringify(moved.json));
   assert.equal((db.prepare('SELECT business_type_id FROM orders WHERE id=?').get(tm) as { business_type_id: number }).business_type_id, TM);
   const coNames = getOrderStepsWithDocs(CHG, undefined).map(s => s.name);
-  const legacy = order(CHG, '', { steps: coNames.map(n => ({ name: n, status: '待处理' })) });
+  const legacy = order(CHG, '', { owner: staff.name, steps: coNames.map(n => ({ name: n, status: '待处理' })) });
   const filled = await call(orderRoute.PATCH as never, staff, 'PATCH', `/api/orders/${legacy}`, { sub_service_type: 'company-reg' }, legacy);
   assert.equal(filled.status, 200, JSON.stringify(filled.json));
   const same = await call(orderRoute.PATCH as never, staff, 'PATCH', `/api/orders/${tm}`, { business_type_id: TM, sub_service_type: 'tm-reg', description: '改备注' }, tm);

@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- Node 24 + Orca，仅本地生产构建和临时 SQLite。 */
+// 老板 2026 年 12 月 2 日定：员工全部=可见的全部；管理员仍有全量。
 // 先 next build，再运行；与测试数据脚本合起来覆盖第 10 轮的十条验收。
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), http = require('node:http');
 const { spawn, spawnSync } = require('node:child_process');
@@ -49,10 +50,11 @@ async function main() {
   const navigate = (role, url, label = '快捷筛选') => {
     evaluate(`(()=>{localStorage.setItem('authToken',${JSON.stringify(auth.tokens[role])});location.href=${JSON.stringify(url)};return true})()`);
     wait(group(label));
-    if (label === '快捷筛选') wait('main table tbody tr');
+    if (label === '快捷筛选') evaluate("new Promise((resolve,reject)=>{const until=performance.now()+5000;function check(){if(!document.querySelector('main').textContent.includes('加载中...'))resolve(true);else if(performance.now()>until)reject(Error('订单加载未完成'));else requestAnimationFrame(check)}check()})");
   };
   const companyOrders = db.prepare('SELECT * FROM orders WHERE business_type_id=?').all(auth.companyId);
-  const companyAll = sort(companyOrders.map(order => order.id));
+  const companyAdminAll = sort(companyOrders.map(order => order.id));
+  const companyAll = companyAdminAll.filter(id => auth.allIds.includes(id));
   const companyMine = ['SCOPE-A', 'SCOPE-ACTIVE-MULTI', 'SCOPE-COMPANY-CHANGE', 'SCOPE-DONE', 'SCOPE-MULTI'].sort();
   try {
     for (let attempt = 0; ; attempt++) {
@@ -73,13 +75,13 @@ async function main() {
     browser('click', ['--element', '@' + orderRef[0]]); wait('main dl'); browser('back'); wait('main table tbody tr');
     assert.equal(selected('快捷筛选'), '全部'); assert.deepEqual(shownIds(), auth.allIds);
     console.log('UI PASS 01/07：员工默认本人；全部可切换、刷新和详情返回保持全部；管理员筛选不可见。');
-    navigate('admin', '/orders'); assert.equal(selected('快捷筛选'), '全部'); assert.deepEqual(shownIds(), auth.allIds);
+    navigate('admin', '/orders'); assert.equal(selected('快捷筛选'), '全部'); assert.deepEqual(shownIds(), auth.adminAllIds);
     console.log('UI PASS 02：管理员默认全部。');
     navigate('employee', '/orders?status=' + encodeURIComponent('进行中'));
-    assert.equal(selected('快捷筛选'), '全部'); assert.deepEqual(shownIds(), sort(db.prepare("SELECT id FROM orders WHERE status='进行中'").all().map(order => order.id)));
-    navigate('employee', '/orders?biz=' + auth.fdaId); assert.equal(selected('快捷筛选'), '全部'); assert.deepEqual(shownIds(), ['SCOPE-FDA-A', 'SCOPE-FDA-B']);
-    navigate('employee', '/orders?q=SCOPE-B'); assert.equal(selected('快捷筛选'), '全部'); assert.deepEqual(shownIds(), ['SCOPE-B']);
-    navigate('employee', '/orders?quick=unpaid'); assert(selected('快捷筛选').startsWith('办完没收齐')); assert.deepEqual(shownIds(), ['SCOPE-DONE', 'SCOPE-UNOWNED-DONE']);
+    assert.equal(selected('快捷筛选'), '全部'); assert.deepEqual(shownIds(), sort(db.prepare("SELECT id FROM orders WHERE status='进行中'").all().map(order => order.id).filter(id => auth.allIds.includes(id))));
+    navigate('employee', '/orders?biz=' + auth.fdaId); assert.equal(selected('快捷筛选'), '全部'); assert.deepEqual(shownIds(), ['SCOPE-FDA-A']);
+    navigate('employee', '/orders?q=SCOPE-B'); assert.equal(selected('快捷筛选'), '全部'); assert.deepEqual(shownIds(), []);
+    navigate('employee', '/orders?quick=unpaid'); assert(selected('快捷筛选').startsWith('办完没收齐')); assert.deepEqual(shownIds(), ['SCOPE-DONE']);
     navigate('employee', '/orders?quick=all'); assert.equal(selected('快捷筛选'), '全部'); assert.deepEqual(shownIds(), auth.allIds);
     console.log('UI PASS 03：状态/业务线/搜索/其他快捷条件按 URL 显示，未叠加本人范围。');
     navigate('other', '/orders'); assert(shownIds().includes('SCOPE-MULTI'));
@@ -92,7 +94,7 @@ async function main() {
     refs = browser('snapshot', ['--selector', 'main']).refs;
     const changeRef = Object.entries(refs).find(([, ref]) => ref.role === 'button' && ref.name === '公司变更'); assert(changeRef);
     browser('click', ['--element', '@' + changeRef[0]]); wait(group('订单范围')); assert.equal(selected('订单范围'), '我负责的'); assert.deepEqual(shownIds(), ['SCOPE-COMPANY-CHANGE']);
-    navigate('admin', '/company-registration', '订单范围'); assert.equal(selected('订单范围'), '全部'); assert.deepEqual(shownIds(), companyAll);
+    navigate('admin', '/company-registration', '订单范围'); assert.equal(selected('订单范围'), '全部'); assert.deepEqual(shownIds(), companyAdminAll);
     const lineCases = [
       ['/trademark', ['SCOPE-TM-A'], ['SCOPE-TM-A', 'SCOPE-TM-B']],
       ['/fda-certification', ['SCOPE-FDA-A'], ['SCOPE-FDA-A', 'SCOPE-FDA-B']],
@@ -100,7 +102,7 @@ async function main() {
     ];
     for (const [url, mine, all] of lineCases) {
       navigate('employee', url, '订单范围'); assert.equal(selected('订单范围'), '我负责的'); assert.deepEqual(shownIds(), mine);
-      click('订单范围', '全部'); assert.equal(selected('订单范围'), '全部'); assert.deepEqual(shownIds(), all);
+      click('订单范围', '全部'); assert.equal(selected('订单范围'), '全部'); assert.deepEqual(shownIds(), all.filter(id => auth.allIds.includes(id)));
       navigate('admin', url, '订单范围'); assert.equal(selected('订单范围'), '全部'); assert.deepEqual(shownIds(), all);
     }
     console.log('UI PASS 05：公司注册统计/双币金额与范围同步，子服务正确；共 11 个共用业务线入口员工默认本人、管理员默认全部。');
@@ -112,7 +114,7 @@ async function main() {
     console.log('UI PASS 08：待分类默认全部待领取订单。');
     for (const width of [320, 390]) {
       navigate('admin', '/orders'); mobile(width);
-      assertLayout('快捷筛选'); click('快捷筛选', '没人负责或已离职'); assert.deepEqual(shownIds(), auth.unownedIds); click('快捷筛选', '全部'); assert.deepEqual(shownIds(), auth.allIds);
+      assertLayout('快捷筛选'); click('快捷筛选', '没人负责或已离职'); assert.deepEqual(shownIds(), auth.unownedIds); click('快捷筛选', '全部'); assert.deepEqual(shownIds(), auth.adminAllIds);
       fs.writeFileSync(path.join(fixture, `orders-${width}-screenshot.json`), JSON.stringify(browser('screenshot')));
       navigate('employee', '/company-registration', '订单范围'); mobile(width);
       assertLayout('订单范围'); click('订单范围', '全部'); assert.deepEqual(shownIds(), companyAll); click('订单范围', '我负责的'); assert.deepEqual(shownIds(), companyMine);

@@ -1,3 +1,4 @@
+import { orderAccessResponse } from "@/lib/order-access";
 import { canClientAttachFile } from "@/lib/client-scope";
 import { publicDocument, isPublicDocument } from "@/lib/client-view";
 import { isClientDocumentOrderVisible as isClientOrderVisible } from "@/lib/client-scope";
@@ -17,6 +18,8 @@ export async function GET(
   if (!auth) return NextResponse.json({ error: "未登录" }, { status: 401 });
 
   const { id } = await params;
+  const denied = orderAccessResponse(getDb(), auth, id);
+  if (denied) return denied;
   if (auth.role === "client" && !isClientOrderVisible(auth.id, auth.name, id)) {
     return NextResponse.json({ error: "无权限" }, { status: 403 });
   }
@@ -34,6 +37,8 @@ export async function POST(
   if (!auth) return NextResponse.json({ error: "未登录" }, { status: 401 });
 
   const { id } = await params;
+  const denied = orderAccessResponse(getDb(), auth, id);
+  if (denied) return denied;
   if (auth.role === "client" && !isClientOrderVisible(auth.id, auth.name, id)) {
     return NextResponse.json({ error: "无权限" }, { status: 403 });
   }
@@ -75,6 +80,8 @@ export async function DELETE(
   if (auth.role === "client") return NextResponse.json({ error: "无权限" }, { status: 403 });
 
   const { id } = await params;
+  const denied = orderAccessResponse(getDb(), auth, id);
+  if (denied) return denied;
   if (auth.role === "client" && !isClientOrderVisible(auth.id, auth.name, id)) {
     return NextResponse.json({ error: "无权限" }, { status: 403 });
   }
@@ -104,6 +111,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if (!auth) return NextResponse.json({ error: "未登录" }, { status: 401 });
   if (!isStaff(auth)) return NextResponse.json({ error: "仅员工可操作" }, { status: 403 });
   const { id } = await params;
+  const denied = orderAccessResponse(getDb(), auth, id);
+  if (denied) return denied;
   const { document_id, status, direction, review_note, category } = await readJson(req);
   if (!document_id || (status === undefined && direction === undefined && category === undefined)) return NextResponse.json({ error: "请提供文档及审核动作" }, { status: 400 });
   if (category !== undefined && category !== "合同" && category !== "") return NextResponse.json({ error: "文件分类只能是合同或普通文件" }, { status: 400 });
@@ -128,11 +137,19 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if (isAwaitingConfirmation(db, id)) return NextResponse.json({ error: AWAITING_CONFIRMATION_ERROR }, { status: 409 });
   const nextStatus = status ?? existing.status;
   const nextDirection = direction ?? existing.direction;
+  const link = db.prepare("SELECT submission_id FROM sync_documents WHERE document_id = ? LIMIT 1").get(document_id) as { submission_id: string } | undefined;
+  // 一次审核会修改同一资料的其他办理单副本，先确认每张受影响订单都可访问。
+  if (link && status !== undefined && nextStatus !== existing.status && auth.role === "employee") {
+    const affected = db.prepare("SELECT DISTINCT d.order_id FROM documents d JOIN sync_documents sd ON sd.document_id = d.id WHERE sd.submission_id = ?").all(link.submission_id) as { order_id: string }[];
+    for (const row of affected) {
+      const denied = orderAccessResponse(db, auth, row.order_id);
+      if (denied) return denied;
+    }
+  }
   const queued = db.transaction(() => {
     db.prepare('UPDATE documents SET status = ?, direction = ?, publication_verified = ? WHERE id = ? AND order_id = ?')
       .run(nextStatus, nextDirection, nextStatus === '已审核' && nextDirection === 'us_to_client' && (direction === 'us_to_client' || existing.publication_verified === 1) ? 1 : 0, document_id, id);
     // 资料打通（2026-10-03）：客户站送来的资料审核后，同一份的其他副本跟着变，结果（含退回原因）回传客户站
-    const link = db.prepare("SELECT submission_id FROM sync_documents WHERE document_id = ? LIMIT 1").get(document_id) as { submission_id: string } | undefined;
     let review = false;
     if (link && status !== undefined && nextStatus !== existing.status) {
       db.prepare("UPDATE documents SET status = ? WHERE id IN (SELECT document_id FROM sync_documents WHERE submission_id = ?) AND id <> ?").run(nextStatus, link.submission_id, document_id);

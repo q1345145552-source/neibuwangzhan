@@ -67,7 +67,8 @@ async function main() {
     snapshot(); select('负责人', auth.names.employee); click('保存'); wait('main dl'); assert.equal(row(auth.orderId).responsible_person, auth.names.employee);
     const audit = db.prepare("SELECT * FROM audit_logs WHERE target_id=? AND field_name='responsible_person' ORDER BY id DESC LIMIT 1").get(auth.orderId); assert.equal(audit.old_value, auth.names.other); assert.equal(audit.new_value, auth.names.employee);
     console.log('UI PASS 07：管理员页面改乙为甲成功，操作记录有前后姓名；清空无法保存。');
-    login('employee', '/orders/LEGACY-LEFT'); wait('main dl'); snapshot(); click('编辑'); wait('[data-order-owner]'); assert.equal(evaluate("document.querySelector('[data-order-owner]').textContent"), auth.names.left);
+    // 老板 2026 年 12 月 2 日定：历史无关订单员工不可见，管理员仍显示原姓名。
+    login('admin', '/orders/LEGACY-LEFT'); wait('main dl'); snapshot(); click('编辑'); wait('select[aria-label=负责人]'); assert.equal(evaluate("document.querySelector('select[aria-label=负责人]').value"), auth.names.left);
     console.log('UI PASS 08：离职负责人的旧单仍显示原姓名。');
     console.log('COMMISSION OWNERS UI: ALL PASS; ' + fixture);
   } finally {

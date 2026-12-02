@@ -257,10 +257,13 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
     if (!user) return;
     if (isClient) setSidebarTab("docs");
     let ignore = false;
+    setLoading(true);
+    setError("");
     async function run() {
       try {
-        const [data, docs, fins, certs] = await Promise.all([
-          fetchOrder(id),
+        // 先确认详情可读，避免并行子接口的通用错误遮住 403 提示。
+        const data = await fetchOrder(id);
+        const [docs, fins, certs] = await Promise.all([
           fetchDocuments(id),
           isClient ? Promise.resolve([] as Finance[]) : fetchFinances(id),
           fetchCertificates(id),
@@ -308,8 +311,17 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
             if (r.ok && !ignore) setCancelRequests(await r.json());
           } catch { /* 拿不到不影响主体展示 */ }
         }
-      } catch {
-        if (!ignore) setError("订单加载失败");
+      } catch (err) {
+        if (!ignore) {
+          setOrder(null);
+          setSteps([]);
+          setDocuments([]);
+          setFinances([]);
+          setCertificates([]);
+          setStepNotes({});
+          setStepDocs({});
+          setError(err instanceof Error && err.message === "没有权限查看这张单" ? err.message : "订单加载失败");
+        }
       } finally {
         if (!ignore) setLoading(false);
       }

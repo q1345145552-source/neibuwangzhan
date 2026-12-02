@@ -62,12 +62,15 @@ async function main() {
   insert.run('SCOPE-CLAIM-OTHER', '范围测试客户', unclassifiedId, 'storefront-unclassified', names.other, '进行中', 0, 'CNY');
   const before = snapshot();
   const all = await call(ordersRoute, 'employee'); assert.equal(all.status, 200);
-  assert.deepEqual(ids(all.body), ids(db.prepare('SELECT id FROM orders').all()));
-  assert.deepEqual((await call(ordersRoute, 'other')).body, all.body);
-  assert.deepEqual((await call(ordersRoute, 'admin')).body, all.body);
+  // 老板 2026 年 12 月 2 日定：全部只包含本人可见的单，管理员仍有全量。
+  const adminAll = (await call(ordersRoute, 'admin')).body;
+  assert.deepEqual(ids(adminAll), ids(db.prepare('SELECT id FROM orders').all()));
+  assert.deepEqual(ids(all.body), ids(adminAll.filter(o => orderOwnerNames(o.responsible_person).includes(names.employee.toLowerCase()) || o.sub_service_type === 'storefront-unclassified')));
+  const otherAll = (await call(ordersRoute, 'other')).body;
+  assert(otherAll.some(o => o.id === 'SCOPE-B')); assert(!all.body.some(o => o.id === 'SCOPE-B')); assert(!otherAll.some(o => o.id === 'SCOPE-A'));
   assert.equal(initialOrderQuickFilter(new URLSearchParams(), 'employee', false), 'mine');
   assert.deepEqual(ids(all.body.filter(order => isMyOrder(order, names.employee))), ['SCOPE-A', 'SCOPE-ACTIVE-MULTI', 'SCOPE-COMPANY-CHANGE', 'SCOPE-DONE', 'SCOPE-FDA-A', 'SCOPE-MULTI', 'SCOPE-TM-A'].sort());
-  pass('01 员工默认 mine；只算本人；全部与未改动订单 GET 的全部记录逐行一致');
+  pass('01 员工默认mine；全部是可见的全部；管理员仍有全量');
   assert.equal(initialOrderQuickFilter(new URLSearchParams(), 'admin', false), 'all');
   assert.equal(initialOrderQuickFilter(new URLSearchParams(), 'client', false), 'all');
   pass('02 管理员默认全部，客户默认行为不变');
@@ -80,7 +83,7 @@ async function main() {
   pass('03 URL 的快捷/状态/业务线/搜索筛选优先；quick=all 可恢复全部');
   const multi = all.body.find(order => order.id === 'SCOPE-MULTI');
   assert(isMyOrder(multi, names.employee)); assert(isMyOrder(multi, names.other));
-  assert(isMyOrder(all.body.find(order => order.id === 'SCOPE-ING'), names.ing));
+  assert(isMyOrder((await call(ordersRoute, 'ing')).body.find(order => order.id === 'SCOPE-ING'), names.ing));
   for (const separator of ['/', '、', ',', '，']) {
     assert.deepEqual(orderOwnerNames(' 员工甲 ' + separator + ' ing '), ['员工甲', 'ing']);
     assert(isMyOrder({ responsible_person: ' 员工甲 ' + separator + ' ing ', status: '待处理' }, 'Ing'));
@@ -101,7 +104,7 @@ async function main() {
   pass('05 公司注册/商标/FDA 范围过滤正确；公司统计数量、状态和双币金额正确，子服务不串单');
   const employees = await call(employeesRoute, 'admin'); assert.equal(employees.status, 200);
   const active = activeOrderOwnerNames(employees.body);
-  const unowned = all.body.filter(order => needsOrderOwner(order, active));
+  const unowned = adminAll.filter(order => needsOrderOwner(order, active));
   const expectedUnowned = ['SCOPE-EMPTY', 'SCOPE-NULL', 'SCOPE-LEFT', 'SCOPE-SUSPENDED', 'SCOPE-UNKNOWN', 'SCOPE-GONE-MULTI', 'SCOPE-CLIENT', 'SCOPE-CLAIM'].sort();
   assert.deepEqual(ids(unowned), expectedUnowned);
   assert(active.has('ing')); assert(!needsOrderOwner({ responsible_person: 'ing / 不存在', status: '进行中' }, active));
@@ -118,8 +121,8 @@ async function main() {
   assert.equal((await call(ordersRoute, 'anonymous')).status, 401);
   const client = await call(ordersRoute, 'client'); assert.equal(client.status, 200); assert.equal(client.body.length, 0);
   assert.deepEqual(snapshot(), before, '全部只读验证后，整库所有表与原始逐行快照一致');
-  pass('10 原有订单访问范围未变；只读筛选不改任何记录（含返佣、工资单）');
-  fs.writeFileSync(path.join(fixture, 'ui-auth.json'), JSON.stringify({ tokens, names, companyId, trademarkId, fdaId, unclassifiedId, allIds: ids(all.body), mineIds: ids(all.body.filter(order => isMyOrder(order, names.employee))), unownedIds: expectedUnowned }));
+  pass('10 客户范围未变、员工范围按新规；只读筛选不改任何记录（含返佣、工资单）');
+  fs.writeFileSync(path.join(fixture, 'ui-auth.json'), JSON.stringify({ tokens, names, companyId, trademarkId, fdaId, unclassifiedId, allIds: ids(all.body), adminAllIds: ids(adminAll), mineIds: ids(all.body.filter(order => isMyOrder(order, names.employee))), unownedIds: expectedUnowned }));
   console.log(`ORDER SCOPE: ${groups} groups passed; ${fixture}`);
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

@@ -49,8 +49,11 @@ async function main() {
   for (const owner of [undefined, '', null, '   ']) await denied('POST', 'admin', createBody(owner), undefined, 400, '请选择负责人');
   for (const owner of [names.left, names.suspended, names.client, '没有这个人']) await denied('POST', 'admin', createBody(owner), undefined, 400, '负责人只能选在职员工或管理员');
   pass('03 管理员可选在岗员工/管理员；漏填、清空及不在岗/客户均被拒');
+  // 老板 2026 年 12 月 2 日定：无关员工不能编辑；后续负责人编辑测试给甲一个经办步骤。
+  await denied('PATCH', 'employee', { description: '无关员工改描述' }, id, 403, '没有权限查看这张单');
+  db.prepare('UPDATE order_steps SET assignee=? WHERE order_id=? AND step_order=3').run(names.employee, id);
   let r = await call('PATCH', 'employee', { description: '员工改描述' }, id); assert.equal(r.status, 200); assert.equal(ownerOf(id), names.other); assert.equal(orderOf(id).description, '员工改描述');
-  pass('04 员工编辑别人订单的描述成功，负责人不变');
+  pass('04 无关员工403；作为经办人可编辑描述，负责人不变');
   for (const owner of [names.employee, '', null, '   ', names.admin, '第三个人', names.other + ' ', names.other.toUpperCase() + 'x']) {
     await denied('PATCH', 'employee', { responsible_person: owner, description: '不能写入', total_amount: 999, customer_name: '也不能建客户', new_customer: true, cancel: true, cancel_reason: '恶意' }, id, 403, '只有管理员能修改负责人');
   }
@@ -66,10 +69,14 @@ async function main() {
   pass('07 管理员改负责人成功，审计含前后姓名；清空请求整单不变');
   assert.deepEqual(legacyIds.map(orderOf), legacyBefore, '上述操作从未重写任何历史订单');
   for (const actor of ['employee', 'admin']) for (const old of legacyBefore) {
+    if (actor === 'employee' && !String(old.responsible_person || '').includes(names.employee)) {
+      await denied('PATCH', actor, { description: '不应写入' }, old.id, 403, '没有权限查看这张单');
+      continue;
+    }
     r = await call('PATCH', actor, { responsible_person: old.responsible_person, description: '只改历史单描述' }, old.id); assert.equal(r.status, 200); assert.equal(ownerOf(old.id), old.responsible_person);
     r = await call('PATCH', actor, { description: '省略负责人保存' }, old.id); assert.equal(r.status, 200); assert.equal(ownerOf(old.id), old.responsible_person);
   }
-  pass('08 历史空/null/离职/多人/空格姓名不变，员工和管理员原样编辑仍可保存');
+  pass('08 历史空/null/离职/多人/空格姓名不变；无关员工403，有关员工和管理员可保存');
   await denied('POST', 'client', createBody(names.employee), undefined, 403);
   await denied('PATCH', 'client', { responsible_person: names.client, description: '客户不许改' }, id, 403);
   await denied('POST', 'anonymous', createBody(names.employee), undefined, 401);

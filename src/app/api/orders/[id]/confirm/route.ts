@@ -1,10 +1,11 @@
+import { orderAccessResponse } from "@/lib/order-access";
 import { NextRequest, NextResponse } from "next/server";
 import { verifyAuth, isStaff } from "@/lib/auth";
 import { getDb, logOperation } from "@/lib/db";
 import { queueProgressEventsForOrder, requestProgressFlush } from "@/lib/progress-sync";
 import { isAwaitingConfirmation, recordConfirmation, siblingOrderIds, sourceOrderNoOf } from "@/lib/order-confirm";
 
-// 确认订单（2026-10-19 老板拍板 1A/2B）：客户网站来的单先确认再办理，所有员工都能点。
+// 确认订单（2026-10-19 老板拍板 1A/2B）：客户网站来的单先确认再办理，有查看权限的员工能点。
 // 一笔客户订单拆出的几张办理单一起确认；确认后客户站从「待确认」变「已确认」，客户才能传资料和付款水单。
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const auth = await verifyAuth(req);
@@ -12,10 +13,18 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (!isStaff(auth)) return NextResponse.json({ error: "仅员工可操作" }, { status: 403 });
 
   const { id } = await params;
+  const denied = orderAccessResponse(getDb(), auth, id);
+  if (denied) return denied;
   const db = getDb();
   if (!db.prepare("SELECT 1 FROM orders WHERE id = ?").get(id)) return NextResponse.json({ error: "订单不存在" }, { status: 404 });
   const sourceOrderNo = sourceOrderNoOf(db, id);
   if (!sourceOrderNo) return NextResponse.json({ error: "只有客户网站下的单需要确认" }, { status: 409 });
+
+  // 一起确认会影响同源办理单；不得借可见单修改或返回不可见的同源单。
+  for (const orderId of siblingOrderIds(db, sourceOrderNo)) {
+    const denied = orderAccessResponse(db, auth, orderId);
+    if (denied) return denied;
+  }
 
   let result: { confirmed: boolean; orderIds: string[]; queued: number };
   try {

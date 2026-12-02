@@ -1,3 +1,4 @@
+import { orderAccessResponse } from "@/lib/order-access";
 import { NextRequest, NextResponse } from "next/server";
 import { verifyAuth, isStaff } from "@/lib/auth";
 import { readJson } from "@/lib/req";
@@ -13,6 +14,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   if (!auth) return NextResponse.json({ error: "未登录" }, { status: 401 });
   if (!isStaff(auth)) return NextResponse.json({ error: "仅员工可操作" }, { status: 403 });
   const { id } = await params;
+  const denied = orderAccessResponse(getDb(), auth, id);
+  if (denied) return denied;
   // latest_status：客户按这条补件交的、这张单上最近一份资料的审核状态（已退回 → 页面显示「已退回，等客户重交」，2026-10-16）
   return NextResponse.json(getDb().prepare(`SELECT r.*, (SELECT d.status FROM sync_documents sd JOIN documents d ON d.id = sd.document_id
       WHERE sd.requirement_id = 'sreq-' || r.id AND sd.internal_order_id = r.internal_order_id AND sd.withdrawn = 0 ORDER BY sd.id DESC LIMIT 1) AS latest_status
@@ -24,6 +27,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (!auth) return NextResponse.json({ error: "未登录" }, { status: 401 });
   if (!isStaff(auth)) return NextResponse.json({ error: "仅员工可操作" }, { status: 403 });
   const { id } = await params;
+  const denied = orderAccessResponse(getDb(), auth, id);
+  if (denied) return denied;
   const { name, description } = await readJson(req);
   if (typeof name !== "string" || !name.trim() || name.trim().length > 100) return NextResponse.json({ error: "请填写要补的资料名称（100 字以内）" }, { status: 400 });
   if (description !== undefined && (typeof description !== "string" || description.length > 500)) return NextResponse.json({ error: "说明最多 500 字" }, { status: 400 });

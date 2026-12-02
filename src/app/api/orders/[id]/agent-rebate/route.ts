@@ -1,3 +1,4 @@
+import { orderAccessResponse } from "@/lib/order-access";
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { readJson } from "@/lib/req";
@@ -10,6 +11,8 @@ export async function GET(req: NextRequest, { params }: Ctx) {
   const auth = await requireStaff(req);
   if (auth instanceof NextResponse) return auth;
   const { id } = await params;
+  const denied = orderAccessResponse(getDb(), auth, id);
+  if (denied) return denied;
   const db = getDb();
   if (!db.prepare("SELECT 1 FROM orders WHERE id = ?").get(id)) return NextResponse.json({ error: "订单不存在" }, { status: 404 });
   if (auth.role !== "admin") return NextResponse.json({ attached: orderAgentForStaff(db, id), agents: activeAgents(db) });
@@ -21,6 +24,8 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   const auth = await requireStaff(req);
   if (auth instanceof NextResponse) return auth;
   const { id } = await params;
+  const denied = orderAccessResponse(getDb(), auth, id);
+  if (denied) return denied;
   const body = await readJson(req);
   const db = getDb();
   try {
@@ -36,6 +41,8 @@ export async function PUT(req: NextRequest, { params }: Ctx) {
   const auth = await requireAdmin(req);
   if (auth instanceof NextResponse) return auth;
   const { id } = await params;
+  const denied = orderAccessResponse(getDb(), auth, id);
+  if (denied) return denied;
   const body = await readJson(req);
   const db = getDb();
   try {
@@ -51,6 +58,8 @@ export async function DELETE(req: NextRequest, { params }: Ctx) {
   const auth = await requireAdmin(req);
   if (auth instanceof NextResponse) return auth;
   const { id } = await params;
+  const denied = orderAccessResponse(getDb(), auth, id);
+  if (denied) return denied;
   const db = getDb();
   try {
     removeOrderRebate(db, id, auth.name || "");

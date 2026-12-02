@@ -1,3 +1,4 @@
+import { orderAccessResponse } from "@/lib/order-access";
 import { NextRequest, NextResponse } from "next/server";
 import { verifyAuth, isStaff } from "@/lib/auth";
 import { getDb } from "@/lib/db";
@@ -13,6 +14,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   if (!auth) return NextResponse.json({ error: "未登录" }, { status: 401 });
   if (!isStaff(auth)) return NextResponse.json({ error: "仅员工可查看" }, { status: 403 });
   const { id } = await params;
+  const denied = orderAccessResponse(getDb(), auth, id);
+  if (denied) return denied;
   const db = getDb();
   const source = sourceOrderNoOf(db, id);
   if (source) {
@@ -44,6 +47,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (!auth) return NextResponse.json({ error: "未登录" }, { status: 401 });
   if (!isStaff(auth)) return NextResponse.json({ error: "仅员工可操作" }, { status: 403 });
   const { id } = await params;
+  const denied = orderAccessResponse(getDb(), auth, id);
+  if (denied) return denied;
   try {
     const result = await pushOrderToStorefront(getDb(), id, await readJson(req), auth.name);
     requestProgressFlush();

@@ -130,7 +130,8 @@ if (worker) {
     pass('12 员工甲改派空单并带负责人乙：403及准确提示；整库快照一致，业务线、步骤、负责人均未改变');
     await denied(order('CLAIM-MISSING-SUB'), 'a', { business_type_id: 1, sub_service_type: '' }, 400, /先选具体服务/);
     await denied(order('CLAIM-CANCELLED', '', { status: '客户取消' }), 'a', target, 409, /已取消/);
-    await denied('CLAIM-A-0', 'b', { business_type_id: 2, sub_service_type: 'tm-reg' }, 409, /建单后不能改/);
+    // 老板 2026 年 12 月 2 日定：被甲领走以后，无关乙直接403，不再暴露业务状态。
+    await denied('CLAIM-A-0', 'b', { business_type_id: 2, sub_service_type: 'tm-reg' }, 403, /没有权限查看这张单/);
     const started = order('CLAIM-STARTED'); db.prepare("UPDATE order_steps SET status='进行中' WHERE order_id=? AND step_name='办理并交付'").run(started);
     await denied(started, 'a', target, 409, /已经开始办/);
     const missing = order('CLAIM-MISSING-STEP'); db.prepare('DELETE FROM order_steps WHERE order_id=? AND step_order=2').run(missing);
@@ -159,7 +160,8 @@ if (worker) {
       assert.equal(logs[0].old_value, ''); assert.equal(logs[0].new_value, names[actor]); assert.match(logs[0].detail, /领取时自动设负责人.*responsible_person/); assert(logs[0].detail.includes(names[actor]));
     }
     pass('06 自动归属操作记录包含领取原因、登录操作人、负责人字段及前后姓名；保留返佣保护所需标记');
-    await denied(legacy[0], 'a', { business_type_id: 2, sub_service_type: 'tm-reg' }, 409, /建单后不能改/);
+    await denied(legacy[0], 'a', { business_type_id: 2, sub_service_type: 'tm-reg' }, 403, /没有权限查看这张单/);
+    await denied(legacy[0], 'admin', { business_type_id: 2, sub_service_type: 'tm-reg' }, 409, /建单后不能改/);
     assert.deepEqual(legacy.map(row), legacyBefore);
     assert.deepEqual(protectedTables.map(rows), protectedBefore);
     pass('07 10张已经改派的空/NULL负责人历史单逐列不变；改派不触碰返佣、工资、代理表');

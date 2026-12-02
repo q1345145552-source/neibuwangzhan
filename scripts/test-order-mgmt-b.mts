@@ -93,7 +93,8 @@ await check('标阻塞带原因记进备注；不带原因也照旧能标（老�
 });
 
 await check('上一步办完提醒下一步的人；没写经办人提醒负责人；点完成的本人不提醒；同一条不重复', async () => {
-  const o = order(TM, admin.name, [['方案确认', '进行中', ''], ['提交申请', '待处理', B.name], ['等待官方审核', '待处理', ''], ['拿证', '待处理', B.name]]);
+  // 老板 2026 年 12 月 2 日定：甲必须是经办人才可点完成，原提醒规则不变。
+  const o = order(TM, admin.name, [['方案确认', '进行中', A.name], ['提交申请', '待处理', B.name], ['等待官方审核', '待处理', ''], ['拿证', '待处理', B.name]]);
   const before = inbox(B.name).length;
   assert.equal((await patch(A, o, '方案确认', { status: '已完成' })).status, 200);
   const got = inbox(B.name).slice(before);
@@ -182,7 +183,8 @@ await check('负责人新规：员工越权被拒、原值可存；管理员可�
     assert.equal(r.status, 403); assert.equal(r.json.error, '只有管理员能修改负责人');
   }
   const legacy = order(TM, '客户丁', [['方案确认', '进行中', '']]);
-  assert.equal((await call(orderRoute.PATCH as never, A, 'PATCH', `/api/orders/${legacy}`, { responsible_person: '客户丁', description: '改备注' }, legacy)).status, 200, '负责人没变，照常能保存别的');
+  // 老板 2026 年 12 月 2 日定：负责人原值不变也不能越权编辑无关订单。
+  assert.equal((await call(orderRoute.PATCH as never, A, 'PATCH', `/api/orders/${legacy}`, { responsible_person: '客户丁', description: '改备注' }, legacy)).status, 403, '无关员工不能编辑');
   assert.equal((await call(orderRoute.PATCH as never, admin, 'PATCH', `/api/orders/${o}`, { responsible_person: '客户丁' }, o)).status, 400);
   assert.equal((await call(orderRoute.PATCH as never, admin, 'PATCH', `/api/orders/${o}`, { responsible_person: B.name }, o)).status, 200);
   const cleared = await call(orderRoute.PATCH as never, admin, 'PATCH', `/api/orders/${o}`, { responsible_person: '' }, o);

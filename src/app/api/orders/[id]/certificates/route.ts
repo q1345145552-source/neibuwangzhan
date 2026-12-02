@@ -1,3 +1,4 @@
+import { orderAccessResponse } from "@/lib/order-access";
 import { publicCertificate } from "@/lib/client-view";
 import { isClientOrderVisible } from "@/lib/client-scope";
 import { NextRequest, NextResponse } from "next/server";
@@ -16,6 +17,8 @@ export async function GET(
   if (!auth) return NextResponse.json({ error: "未登录" }, { status: 401 });
 
   const { id } = await params;
+  const denied = orderAccessResponse(getDb(), auth, id);
+  if (denied) return denied;
   if (auth.role === "client" && !isClientOrderVisible(auth.id, auth.name, id)) {
     return NextResponse.json({ error: "无权限" }, { status: 403 });
   }
@@ -34,6 +37,8 @@ export async function POST(
   if (auth.role === "client") return NextResponse.json({ error: "无权限" }, { status: 403 });
 
   const { id } = await params;
+  const denied = orderAccessResponse(getDb(), auth, id);
+  if (denied) return denied;
   if (auth.role === "client" && !isClientOrderVisible(auth.id, auth.name, id)) {
     return NextResponse.json({ error: "无权限" }, { status: 403 });
   }
@@ -73,6 +78,8 @@ export async function PATCH(
   if (auth.role === "client") return NextResponse.json({ error: "无权限" }, { status: 403 });
 
   const { id } = await params;
+  const denied = orderAccessResponse(getDb(), auth, id);
+  if (denied) return denied;
   if (auth.role === "client" && !isClientOrderVisible(auth.id, auth.name, id)) {
     return NextResponse.json({ error: "无权限" }, { status: 403 });
   }
@@ -128,6 +135,8 @@ export async function DELETE(
   if (auth.role === "client") return NextResponse.json({ error: "无权限" }, { status: 403 });
 
   const { id } = await params;
+  const denied = orderAccessResponse(getDb(), auth, id);
+  if (denied) return denied;
   if (auth.role === "client" && !isClientOrderVisible(auth.id, auth.name, id)) {
     return NextResponse.json({ error: "无权限" }, { status: 403 });
   }

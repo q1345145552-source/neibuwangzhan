@@ -430,7 +430,7 @@ export async function fetchOrders(params?: { business_type_id?: number; status?:
 
 export async function fetchOrder(id: string) {
   const res = await fetch(`/api/orders/${id}`, { headers: authHeaders(), cache: "no-store" });
-  if (!res.ok) throw new Error("获取订单详情失败");
+  if (!res.ok) throw new Error(res.status === 403 ? "没有权限查看这张单" : "获取订单详情失败");
   return res.json() as Promise<Order & { steps: OrderStep[] }>;
 }
 

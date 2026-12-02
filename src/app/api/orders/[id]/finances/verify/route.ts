@@ -1,3 +1,4 @@
+import { orderAccessResponse } from "@/lib/order-access";
 import { NextRequest, NextResponse } from "next/server";
 import { getDb, logOperation } from "@/lib/db";
 import { verifyAuth, isStaff } from "@/lib/auth";
@@ -17,13 +18,15 @@ export async function POST(
   if (auth.role !== "admin") return NextResponse.json({ error: "仅管理员可核对" }, { status: 403 });
 
   const { id } = await params;
+  const denied = orderAccessResponse(getDb(), auth, id);
+  if (denied) return denied;
   const db = getDb();
   const body = await readJson(req);
   const { finance_id, action, note } = body;
   if (!finance_id) return NextResponse.json({ error: "缺少 finance_id" }, { status: 400 });
   if (action !== "arrived" && action !== "not_arrived") return NextResponse.json({ error: "无效的操作" }, { status: 400 });
 
-  const fin = db.prepare("SELECT * FROM finances WHERE id = ? AND order_id = ?").get(finance_id, id) as any;
+  const fin = db.prepare("SELECT * FROM finances WHERE id = ? AND order_id = ?").get(finance_id, id) as { type: string } | undefined;
   if (!fin) return NextResponse.json({ error: "费用记录不存在" }, { status: 404 });
   if (fin.type !== "income") return NextResponse.json({ error: "只有收入需要核对到账" }, { status: 400 });
 

@@ -1,3 +1,4 @@
+import { orderAccessResponse } from "@/lib/order-access";
 import { NextRequest, NextResponse } from "next/server";
 import { verifyAuth, isStaff } from "@/lib/auth";
 import { readJson } from "@/lib/req";
@@ -12,6 +13,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   if (!auth) return NextResponse.json({ error: "未登录" }, { status: 401 });
   if (!isStaff(auth)) return NextResponse.json({ error: "仅员工可操作" }, { status: 403 });
   const { id } = await params;
+  const denied = orderAccessResponse(getDb(), auth, id);
+  if (denied) return denied;
   return NextResponse.json(listCancelRequests(getDb(), id));
 }
 
@@ -20,6 +23,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (!auth) return NextResponse.json({ error: "未登录" }, { status: 401 });
   if (auth.role !== "admin") return NextResponse.json({ error: "取消申请仅管理员可处理" }, { status: 403 });
   const { id } = await params;
+  const denied = orderAccessResponse(getDb(), auth, id);
+  if (denied) return denied;
   const { request_id, decision, note } = await readJson(req);
   if (typeof request_id !== "string" || (decision !== "approve" && decision !== "reject")) return NextResponse.json({ error: "请求格式错误" }, { status: 400 });
   if (note !== undefined && (typeof note !== "string" || note.length > 500)) return NextResponse.json({ error: "说明最多 500 字" }, { status: 400 });

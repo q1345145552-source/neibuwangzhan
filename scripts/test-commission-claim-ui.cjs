@@ -49,6 +49,15 @@ async function main() {
       selectOption('具体服务', 'company-reg');
       // 捕获并接受原有一次确认，真实保存请求不做替换。
       evaluate("window.__claimConfirms=[];window.confirm=message=>{window.__claimConfirms.push(message);return true}"); snapshot(); click('保存');
+      // 老板 2026 年 12 月 2 日定：归乙的待分类单改派后，甲无其他关系时立刻失去查看权限。
+      if (id === 'CLAIM-UI-OWNED') {
+        browser('wait', ['--text', '没有权限查看这张单']);
+        assert.equal(evaluate("document.querySelectorAll('main dl').length"), 0);
+        assert.equal(db.prepare('SELECT responsible_person FROM orders WHERE id=?').get(id).responsible_person, expected);
+        assert.equal(evaluate('window.__claimConfirms.length'), 1);
+        console.log('UI PASS CLAIM-UI-OWNED：改派仍保留乙负责人，甲立刻只看到无权限提示。');
+        continue;
+      }
       wait('[role="status"]'); browser('wait', ['--text', '这张单的负责人是' + expected]); wait('main dl');
       assert.equal(evaluate("document.querySelector('[role=status]').textContent"), '改派成功，这张单的负责人是' + expected);
       assert.equal(db.prepare('SELECT responsible_person FROM orders WHERE id=?').get(id).responsible_person, expected);

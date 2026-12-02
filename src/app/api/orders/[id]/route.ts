@@ -1,3 +1,4 @@
+import { orderAccessResponse } from "@/lib/order-access";
 import { readOrderPurchase } from "@/lib/commerce-terms";
 import { publicOrder, publicSteps } from "@/lib/client-view";
 import { NextRequest, NextResponse } from "next/server";
@@ -34,6 +35,8 @@ export async function GET(
   if (!auth) return NextResponse.json({ error: "未登录" }, { status: 401 });
 
   const { id } = await params;
+  const denied = orderAccessResponse(getDb(), auth, id);
+  if (denied) return denied;
   // 此通用详情接口也是客户可达入口；与 external 接口共用范围，禁止绕过同步单隔离。
   if (auth.role === "client" && !isClientOrderVisible(auth.id, auth.name, id)) {
     return NextResponse.json({ error: "订单不存在" }, { status: 404 });
@@ -85,6 +88,8 @@ export async function PATCH(
   if (auth.role === "client") return NextResponse.json({ error: "无权限" }, { status: 403 });
 
   const { id } = await params;
+  const denied = orderAccessResponse(getDb(), auth, id);
+  if (denied) return denied;
   const db = getDb();
 
   const existing = db.prepare("SELECT * FROM orders WHERE id = ?").get(id);
@@ -393,6 +398,8 @@ export async function DELETE(
   if (auth.role !== "admin") return NextResponse.json({ error: "只有管理员能删订单，员工请用「取消订单」" }, { status: 403 });
 
   const { id } = await params;
+  const denied = orderAccessResponse(getDb(), auth, id);
+  if (denied) return denied;
   const db = getDb();
 
   const existing = db.prepare("SELECT * FROM orders WHERE id = ?").get(id);
