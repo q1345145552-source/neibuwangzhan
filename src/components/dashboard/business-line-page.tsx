@@ -66,8 +66,8 @@ export function BusinessLinePage({ businessKey, label, accentHue, description, s
     const completed = scopedOrders.filter((o) => o.status === "已完成").length;
     const pending = scopedOrders.filter((o) => o.status === "待处理").length;
     // 按币种分别汇总，人民币和泰铢不能直接相加
-    const cnyAmount = scopedOrders.filter((o) => (o.currency || "CNY") === "CNY").reduce((sum, o) => sum + o.total_amount, 0);
-    const thbAmount = scopedOrders.filter((o) => o.currency === "THB").reduce((sum, o) => sum + o.total_amount, 0);
+    const cnyAmount = scopedOrders.filter((o) => o.can_view_money !== false && (o.currency || "CNY") === "CNY").reduce((sum, o) => sum + o.total_amount, 0);
+    const thbAmount = scopedOrders.filter((o) => o.can_view_money !== false && o.currency === "THB").reduce((sum, o) => sum + o.total_amount, 0);
     return { total, inProgress, completed, pending, cnyAmount, thbAmount };
   }, [scopedOrders]);
 
@@ -197,7 +197,7 @@ export function BusinessLinePage({ businessKey, label, accentHue, description, s
                   {/* 宽度跟着屏幕放：长的显示「…」、鼠标放上去看全文，不挤其他列 */}
                   <td className="py-3 px-4 hidden xl:table-cell text-[var(--foreground)]"><div className={cn("truncate", descWidth)} title={productDescription(order) || undefined}>{productDescription(order) || "—"}</div></td>
                   <td className="py-3 px-4 max-md:hidden text-[var(--foreground)]">{order.responsible_person}</td>
-                  <td className="py-3 px-4 text-right font-mono text-xs tabular-nums text-[var(--foreground)]">{formatCurrency(order.total_amount, order.currency)}</td>
+                  <td className="py-3 px-4 text-right font-mono text-xs tabular-nums text-[var(--foreground)]">{order.can_view_money === false ? "无权查看金额" : formatCurrency(order.total_amount, order.currency)}</td>
                   <td className="py-3 px-4 font-mono text-xs tabular-nums text-[var(--muted-foreground)] max-sm:hidden">{toThaiTime(order.created_at)}</td>
                   <td className="py-3 px-4"><span className={cn("inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium", orderStatusClass(order))}>{orderStatusLabel(order)}</span></td>
                 </tr>
@@ -218,7 +218,7 @@ export function BusinessLinePage({ businessKey, label, accentHue, description, s
                   {/* 手机上长描述折成最多两行（不能单行截断：会把卡片和整页撑宽） */}
                   <div className="flex justify-between gap-3"><span className="shrink-0 text-[var(--muted-foreground)]">产品描述</span><span className="min-w-0 text-right line-clamp-2 [overflow-wrap:anywhere]" title={productDescription(order) || undefined}>{productDescription(order) || "—"}</span></div>
                   <div className="flex justify-between gap-3"><span className="text-[var(--muted-foreground)]">负责人</span><span>{order.responsible_person || "—"}</span></div>
-                  <div className="flex justify-between gap-3"><span className="text-[var(--muted-foreground)]">金额</span><span className="font-mono text-xs">{formatCurrency(order.total_amount, order.currency)}</span></div>
+                  <div className="flex justify-between gap-3"><span className="text-[var(--muted-foreground)]">金额</span><span className="font-mono text-xs">{order.can_view_money === false ? "无权查看金额" : formatCurrency(order.total_amount, order.currency)}</span></div>
                   <div className="flex justify-between gap-3"><span className="text-[var(--muted-foreground)]">日期</span><span className="text-xs">{toThaiTime(order.created_at)}</span></div>
                 </div>
               </div>

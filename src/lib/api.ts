@@ -2,6 +2,8 @@ import type { CommerceOrderPurchase } from "./commerce-types";
 import { getStoredAuthToken } from "@/lib/auth-storage";
 
 export interface Order {
+  /** 员工金额权限；false 时接口不返回任何订单金额、币种或收款摘要。管理员/客户沿用原返回。 */
+  can_view_money?: boolean;
   commerce_purchase?: CommerceOrderPurchase | null;
   source_system?: string;
   id: string;

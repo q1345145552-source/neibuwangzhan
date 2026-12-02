@@ -108,7 +108,7 @@ export function OrdersList({ unclassifiedOnly = false }: { unclassifiedOnly?: bo
   const live = (o: Order) => o.status !== "客户取消" && o.status !== "已完成";
   // 办完没收齐：订单金额填了就按同币种已到账比；金额没填就看有没有核对过到账的收入。商城单的钱以商城账单为准，不算
   // 客户站来的单：客户站账单标了已付也算收到（钱可能是在客户站确认的）
-  const unpaidDone = (o: Order) => o.status === "已完成" && o.source_system !== "commerce" && o.payment?.client_billing !== "paid" &&
+  const unpaidDone = (o: Order) => o.can_view_money !== false && o.status === "已完成" && o.source_system !== "commerce" && o.payment?.client_billing !== "paid" &&
     (Number(o.total_amount) > 0 ? (o.payment?.arrived || 0) < Number(o.total_amount) : !o.payment?.has_arrived);
   const quickTest = (key: typeof quick, o: Order) =>
     key === "mine" ? isMyOrder(o, user?.name || "")
@@ -121,8 +121,8 @@ export function OrdersList({ unclassifiedOnly = false }: { unclassifiedOnly?: bo
 
   const sorted = sortField
     ? [...filtered].sort((a, b) => {
-        const va = sortField === "total_amount" ? a.total_amount : new Date(a.created_at).getTime();
-        const vb = sortField === "total_amount" ? b.total_amount : new Date(b.created_at).getTime();
+        const va = sortField === "total_amount" ? (a.total_amount ?? 0) : new Date(a.created_at).getTime();
+        const vb = sortField === "total_amount" ? (b.total_amount ?? 0) : new Date(b.created_at).getTime();
         return sortDir === "asc" ? va - vb : vb - va;
       })
     : filtered;
@@ -141,8 +141,8 @@ export function OrdersList({ unclassifiedOnly = false }: { unclassifiedOnly?: bo
       { header: "商标名称", render: (r) => r.trademark_name || "—" },
       { header: "客户站单号", render: (r) => r.source_order_no || "—" },
       { header: "进度", render: (r) => r.progress ? `${r.progress.closed}/${r.progress.total} ${r.progress.current_step}` : "—" },
-      { header: "金额", render: (r) => formatCurrency(r.total_amount, r.currency) },
-      { header: "已到账", render: (r) => r.payment ? formatCurrency(r.payment.arrived, r.currency) : "—" },
+      { header: "金额", render: (r) => r.can_view_money === false ? "无权查看金额" : formatCurrency(r.total_amount, r.currency) },
+      { header: "已到账", render: (r) => r.can_view_money === false ? "无权查看金额" : r.payment ? formatCurrency(r.payment.arrived, r.currency) : "—" },
       { header: "状态", render: (r) => orderStatusLabel(r) },
       { header: "创建时间", render: (r) => toThaiTime(r.created_at) },
     ];
@@ -275,7 +275,7 @@ export function OrdersList({ unclassifiedOnly = false }: { unclassifiedOnly?: bo
                   </td>
                 )}
                 <td className="py-3 px-4 text-right font-mono text-xs tabular-nums text-[var(--foreground)]">
-                  {formatCurrency(order.total_amount, order.currency)}
+                  {order.can_view_money === false ? "无权查看金额" : formatCurrency(order.total_amount, order.currency)}
                   {/* 已到账只算老板核对过的收入（同币种），2026-10-16 */}
                   {order.payment && order.source_system !== "commerce" && (order.payment.has_income || order.status === "已完成" || order.payment.client_billing) && (
                     <div className={cn("mt-0.5 font-sans", unpaidDone(order) ? "text-[var(--destructive)]" : "text-[var(--muted-foreground)]")}>

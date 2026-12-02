@@ -1,4 +1,4 @@
-import { orderAccessResponse } from "@/lib/order-access";
+import { orderAccessResponse, canViewOrderMoney, withoutOrderMoney, ORDER_MONEY_ERROR } from "@/lib/order-access";
 import { readOrderPurchase } from "@/lib/commerce-terms";
 import { publicOrder, publicSteps } from "@/lib/client-view";
 import { NextRequest, NextResponse } from "next/server";
@@ -71,10 +71,13 @@ export async function GET(
   const ratings = new Map((db.prepare("SELECT step_order, stars, comment, rated_at FROM step_ratings WHERE internal_order_id = ?").all(id) as
     { step_order: number; stars: number; comment: string; rated_at: string }[]).map(r => [r.step_order, { stars: r.stars, comment: r.comment, rated_at: r.rated_at }]));
   const stepsWithCopy = (steps as Record<string, unknown>[]).map((step, i) => ({ ...step, customer_copy: copies[i], customer_rating: ratings.get(Number(step.step_order)) ?? null }));
-  return NextResponse.json({ ...order as object, steps: stepsWithCopy, commerce_purchase: readOrderPurchase(db,id), source_order_no: source?.source_order_no || "", display_no: orderDisplayNumber(db, id), client_billing: clientBilling,
+  const response = { ...order as object, steps: stepsWithCopy, commerce_purchase: readOrderPurchase(db,id), source_order_no: source?.source_order_no || "", display_no: orderDisplayNumber(db, id), client_billing: clientBilling,
     awaiting_confirmation: awaitingConfirmation, confirmation: confirmationOf(db, id), confirm_group_size: confirmGroupSize,
     // 流程设置里给这套流程配的说明书、资料收集表（客户在业务系统能看到，2026-10-20）
-    customer_kit: kitForOrder(db, id).map(({ id: fileId, kind, name, file_url }) => ({ id: fileId, kind, name, file_url })) });
+    customer_kit: kitForOrder(db, id).map(({ id: fileId, kind, name, file_url }) => ({ id: fileId, kind, name, file_url })) };
+  return NextResponse.json(auth.role === "employee"
+    ? canViewOrderMoney(db, auth, id) ? { ...response, can_view_money: true } : withoutOrderMoney(response)
+    : response);
 }
 
 // PATCH /api/orders/:id
@@ -104,6 +107,10 @@ export async function PATCH(
     return NextResponse.json({ error: "只有管理员能修改负责人" }, { status: 403 });
   }
   if (ownerChanged && !nextOwner) return NextResponse.json({ error: "请选择负责人" }, { status: 400 });
+  const canSeeMoney = auth.role !== "employee" || canViewOrderMoney(db, auth, id);
+  if (!canSeeMoney && ["total_amount", "currency", "monthly_rent", "expected_total_amount"].some(key => body[key] !== undefined)) {
+    return NextResponse.json({ error: ORDER_MONEY_ERROR }, { status: 403 });
+  }
   // Native sales have immutable purchased scope and a separate invoice. A generic
   // fulfillment edit must not become a second pricing/cancellation/assignment writer.
   const commerce = (existing as { source_system?: string }).source_system === "commerce";
@@ -381,7 +388,7 @@ export async function PATCH(
     (reassign ? JSON.stringify(reassign) : fields.join(",")) + ownerDetail,
     ownerChanged ? previousOwner ?? "" : undefined, ownerChanged ? nextOwner : undefined, ownerChanged ? "responsible_person" : undefined);
   if (storefrontAmount) logOperation(auth.name, "改同步单金额", "order", id, `${Number(current.total_amount)} → ${storefrontAmount.amount} ${current.currency || "CNY"}（业务系统账单一起改）`);
-  return NextResponse.json({ ...result.order, ...(reassign ? { reassign_message: `改派成功，这张单的负责人是${result.order.responsible_person}` } : {}) });
+  return NextResponse.json({ ...(auth.role === "employee" && !canViewOrderMoney(db, auth, id) ? withoutOrderMoney(result.order) : result.order), ...(reassign ? { reassign_message: `改派成功，这张单的负责人是${result.order.responsible_person}` } : {}) });
 }
 
 // DELETE /api/orders/:id

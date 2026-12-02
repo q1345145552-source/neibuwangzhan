@@ -1,3 +1,4 @@
+import { orderMoneyScope } from "@/lib/order-access";
 import { getClientCustomerNames, customerNameFilter } from "@/lib/client-scope";
 import { NextRequest, NextResponse } from "next/server";
 import { verifyAuth, isStaff } from "@/lib/auth";
@@ -21,6 +22,11 @@ export async function GET(req: NextRequest) {
   if (auth.role === "client") {
     const { names } = getClientCustomerNames(auth.id, auth.name);
     const scope = customerNameFilter(names);
+    conditions.push(scope.clause);
+    params.push(...scope.params);
+  }
+  if (auth.role === "employee") {
+    const scope = orderMoneyScope(db, auth);
     conditions.push(scope.clause);
     params.push(...scope.params);
   }

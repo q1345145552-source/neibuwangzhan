@@ -1,4 +1,4 @@
-import { orderAccessScope } from "@/lib/order-access";
+import { orderAccessScope, orderMoneyScope, withoutOrderMoney } from "@/lib/order-access";
 import { publicOrder } from "@/lib/client-view";
 import { getClientCustomerNames, customerNameFilter } from "@/lib/client-scope";
 import { NextRequest, NextResponse } from "next/server";
@@ -27,7 +27,10 @@ export async function GET(req: NextRequest) {
   const businessTypeId = searchParams.get("business_type_id");
   const status = searchParams.get("status");
 
-  let sql = "SELECT o.* FROM orders o";
+  const moneyScope = auth.role === "employee" ? orderMoneyScope(db, auth) : null;
+  let sql = moneyScope
+    ? `SELECT o.*, CASE WHEN ${moneyScope.clause} THEN 1 ELSE 0 END AS _can_view_money FROM orders o`
+    : "SELECT o.* FROM orders o";
   const conditions: string[] = [];
   const params: unknown[] = [];
   if (auth.role === "client") {
@@ -56,9 +59,13 @@ export async function GET(req: NextRequest) {
   }
   sql += " ORDER BY created_at DESC";
 
-  const rows = db.prepare(sql).all(...params);
+  const rows = db.prepare(sql).all(...(moneyScope?.params || []), ...params);
   if (auth.role === "client") return NextResponse.json(rows.map(publicOrder));
-  return NextResponse.json(withListSummary(db, rows as ListOrder[]));
+  const summary = withListSummary(db, rows as ListOrder[]);
+  return NextResponse.json(auth.role === "employee" ? summary.map(row => {
+    const { _can_view_money, ...order } = row as typeof row & { _can_view_money: number };
+    return _can_view_money ? { ...order, can_view_money: true } : withoutOrderMoney(order);
+  }) : summary);
 }
 
 type ListOrder = { id: string; business_type_id: number; total_amount: number; currency: string | null; status: string; responsible_person: string | null };

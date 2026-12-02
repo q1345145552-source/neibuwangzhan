@@ -265,7 +265,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
         const data = await fetchOrder(id);
         const [docs, fins, certs] = await Promise.all([
           fetchDocuments(id),
-          isClient ? Promise.resolve([] as Finance[]) : fetchFinances(id),
+          isClient || data.can_view_money === false ? Promise.resolve([] as Finance[]) : fetchFinances(id),
           fetchCertificates(id),
         ]);
         if (ignore) return;
@@ -614,7 +614,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
         sub_service_type: order.sub_service_type,
         address_type: order.address_type,
         monthly_rent: order.monthly_rent,
-        currency: order.currency || "CNY",
+        ...(order.can_view_money === false ? {} : { currency: order.currency || "CNY" }),
         trademark_name: order.trademark_name || "",
       });
       setEditOriginalAmount(Number(order.total_amount));
@@ -645,7 +645,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
     if (reassignTo && !window.confirm(`确定把这张单改派到「${reassignTo.name}」？\n会换成该业务线的整套办理流程，已做的「方案确认」和写过的备注都保留。改派只能做一次。`)) return;
     // 客户站来的人民币单改金额：客户在业务系统看到的账单会一起改（2026-11-09）
     const newCents = Math.round(Number(editFields.total_amount) * 100);
-    if (order.source_order_no && (order.currency || "CNY") === "CNY" && newCents !== Math.round(editOriginalAmount * 100)
+    if (order.can_view_money !== false && order.source_order_no && (order.currency || "CNY") === "CNY" && newCents !== Math.round(editOriginalAmount * 100)
       && !window.confirm(`客户在业务系统看到的账单会一起改成 ${newCents / 100} 元，确定改？`)) return;
     const nextCustomer = String(editFields.customer_name ?? "").trim();
     const customerChanged = !order.source_system && nextCustomer !== String(order.customer_name || "").trim();
@@ -658,7 +658,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
     setError("");
     try {
       // 带上打开页面时看到的金额：别人刚改过金额时，客户站来的单不会被这张旧页面改回去（2026-11-10）
-      const updated = await updateOrder(id, { ...editFields, expected_total_amount: editOriginalAmount, ...(customerChanged ? { customer_name: nextCustomer, new_customer: editNewCustomer && !knownCustomer } : order.source_system ? {} : { customer_name: order.customer_name }) });
+      const updated = await updateOrder(id, { ...editFields, ...(order.can_view_money === false ? {} : { expected_total_amount: editOriginalAmount }), ...(customerChanged ? { customer_name: nextCustomer, new_customer: editNewCustomer && !knownCustomer } : order.source_system ? {} : { customer_name: order.customer_name }) });
       setReassignMessage(updated.reassign_message || "");
       setEditingOrder(false);
       reload();
@@ -769,7 +769,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
               {order.confirmation && <span className="text-xs text-[var(--muted-foreground)]" title={`客户站单号 ${order.confirmation.source_order_no}`}>{order.confirmation.confirmed_by || "员工"} {toThaiTime(order.confirmation.confirmed_at)} 已确认</span>}
               {order.address_type === "xiangtai" && <span className="inline-flex rounded-full px-2 py-0.5 text-xs font-medium bg-[color-mix(in_oklch,var(--primary),var(--background)_88%)] text-[var(--primary)]">湘泰地址</span>}
               {order.address_type === "client" && order.business_type_id === 7 && <span className="inline-flex rounded-full px-2 py-0.5 text-xs font-medium bg-[color-mix(in_oklch,var(--info),var(--background)_88%)] text-[var(--info)]">客户地址</span>}
-              <span className="text-xs text-[var(--muted-foreground)]">{formatCurrency(order.total_amount, order.currency)}</span>
+              <span className="text-xs text-[var(--muted-foreground)]">{order.can_view_money === false ? "无权查看金额" : formatCurrency(order.total_amount, order.currency)}</span>
               <span className="text-xs text-[var(--muted-foreground)]">· {steps.filter(s => isStepClosed(s.status)).length}/{steps.length} 已完成</span>
               {/* 客户网站来的单先确认，确认后才出「开始任务」（2026-10-19） */}
               {order.awaiting_confirmation && !isClient && (
@@ -934,7 +934,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
                     {employees.filter(emp => emp.role !== "client").map(emp => <option key={emp.id} value={emp.name}>{emp.name}</option>)}
                   </select> : <p className="mt-1 py-2 text-sm" data-order-owner>{order.responsible_person || "还没人负责"}</p>}
                 </div>
-                <div>
+                {order.can_view_money === false ? <p className="text-sm text-[var(--muted-foreground)]">无权查看金额</p> : <div>
                   <label className="text-xs text-[var(--muted-foreground)]">金额</label>
                   <div className="mt-1 flex gap-2">
                     <input type="number" value={editFields.total_amount || 0} onChange={(e) => setEditFields(prev => ({ ...prev, total_amount: Number(e.target.value) }))} className="flex-1 h-9 rounded-md border border-[var(--border)] bg-[var(--background)] px-3 text-sm text-[var(--foreground)] outline-none focus:border-[var(--ring)]" />
@@ -944,7 +944,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
                     </select>
                   </div>
                   {order.source_order_no && <p className="mt-1 text-xs text-[var(--muted-foreground)]">{(order.currency || "CNY") === "CNY" ? "改金额会同时改客户在业务系统看到的账单" : "这张单不是人民币，金额请到业务系统「订单管理」改成交价"}</p>}
-                </div>
+                </div>}
                 <div className="sm:col-span-2">
                   <label className="text-xs text-[var(--muted-foreground)]">描述</label>
                   <textarea value={editFields.description || ""} onChange={(e) => setEditFields(prev => ({ ...prev, description: e.target.value }))} rows={2} className="mt-1 w-full rounded-md border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm text-[var(--foreground)] outline-none focus:border-[var(--ring)] resize-none" />
@@ -955,7 +955,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
                 <div><dt className="text-xs text-[var(--muted-foreground)]">客户</dt><dd className="mt-1 text-sm text-[var(--foreground)]">{order.customer_name}</dd></div>
                 {order.business_type_id === 2 && order.trademark_name && <div><dt className="text-xs text-[var(--muted-foreground)]">商标名称</dt><dd className="mt-1 text-sm text-[var(--foreground)]">{order.trademark_name}</dd></div>}
                 <div><dt className="text-xs text-[var(--muted-foreground)]">负责人</dt><dd className="mt-1 text-sm text-[var(--foreground)]">{order.responsible_person || "—"}</dd></div>
-                <div><dt className="text-xs text-[var(--muted-foreground)]">金额</dt><dd className="mt-1 text-sm font-mono text-[var(--foreground)]">{formatCurrency(order.total_amount, order.currency)}</dd></div>
+                <div><dt className="text-xs text-[var(--muted-foreground)]">金额</dt><dd className="mt-1 text-sm font-mono text-[var(--foreground)]">{order.can_view_money === false ? "无权查看金额" : formatCurrency(order.total_amount, order.currency)}</dd></div>
                 <div><dt className="text-xs text-[var(--muted-foreground)]">创建日期</dt><dd className="mt-1 text-sm text-[var(--foreground)]">{toThaiTime(order.created_at)}</dd></div>
                 <div className="sm:col-span-2"><dt className="text-xs text-[var(--muted-foreground)]">描述</dt><dd className="mt-1 text-sm text-[var(--foreground)]">{order.description || "—"}</dd></div>
               </dl>
@@ -1001,7 +1001,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
                 )}
               </div>
             )}
-            {(() => {
+            {order.can_view_money !== false && (() => {
               // 收款只算老板核对过「已到账」的收入；待核对、未到账单独列出，不算已收（2026-10-15）
               const incomes = finances.filter(f => f.type === "income" && !f.commerce_refund);
               if (incomes.length === 0) return <p className="mt-1.5 text-xs text-[var(--muted-foreground)]">收款：还没记收入</p>;
@@ -1412,11 +1412,12 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
             <button onClick={() => setSidebarTab("docs")} className={cn("flex-1 rounded-md px-3 py-1.5 text-xs font-medium transition-colors", sidebarTab === "docs" ? "bg-[var(--background)] text-[var(--foreground)] shadow-sm" : "text-[var(--muted-foreground)]")}><Paperclip className="mr-1 inline size-3" />文档</button>
           </div>
 
+          {!isClient && order.can_view_money === false && <p className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 text-sm text-[var(--muted-foreground)]">金额和收款只有负责人、收款人和管理员能看</p>}
           {/* 客户站来的单：看客户传的付款水单、管理员确认收款（2026-10-20） */}
-          {!isClient && sidebarTab === "finances" && order.source_order_no && (
+          {!isClient && order.can_view_money !== false && sidebarTab === "finances" && order.source_order_no && (
             <OrderPaymentCard key={order.id} orderId={order.id} isAdmin={user?.role === "admin"} awaitingConfirmation={!!order.awaiting_confirmation} onPreview={setPreviewUrl} />
           )}
-          {!isClient && sidebarTab === "finances" && (() => {
+          {!isClient && order.can_view_money !== false && sidebarTab === "finances" && (() => {
               const toTHB = (amount: number, cur?: string) => cur === "CNY" ? amount * (exchangeRate || 1) : amount;
               // 收入只把核对过「已到账」的算进收入，待核对单列；支出照旧（2026-10-15）
               const totalIncomeRaw = finances.filter(f => f.type === "income" && f.status === "paid").reduce((s, f) => s + toTHB(f.amount, f.currency), 0);
@@ -1523,6 +1524,8 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
                               </div>
                             )}
                           </div>
+                          <p className="mt-0.5 text-[0.65rem] text-[var(--muted-foreground)]">录入时间：{toThaiTime(f.created_at)} · 录入人：{f.created_by || "—"}</p>
+                          {f.type === "income" && <p className="mt-0.5 text-[0.65rem] text-[var(--muted-foreground)]">核对时间：{f.verify_at ? toThaiTime(f.verify_at) : "—"}</p>}
                           {f.description && <p className="mt-0.5 text-xs text-[var(--foreground)]">{f.description}</p>}
                           {f.type === "income" && f.status === "未到账" && f.verify_note && (
                             <p className="mt-0.5 text-[0.65rem] text-[var(--destructive)]">未到账原因：{f.verify_note}</p>

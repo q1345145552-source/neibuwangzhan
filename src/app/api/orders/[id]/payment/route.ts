@@ -1,4 +1,4 @@
-import { orderAccessResponse } from "@/lib/order-access";
+import { orderMoneyResponse } from "@/lib/order-access";
 import { NextRequest, NextResponse } from "next/server";
 import { verifyAuth, isStaff } from "@/lib/auth";
 import { getDb } from "@/lib/db";
@@ -10,7 +10,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   if (!auth) return NextResponse.json({ error: "未登录" }, { status: 401 });
   if (!isStaff(auth)) return NextResponse.json({ error: "仅员工可查看" }, { status: 403 });
   const { id } = await params;
-  const denied = orderAccessResponse(getDb(), auth, id);
+  const denied = orderMoneyResponse(getDb(), auth, id);
   if (denied) return denied;
   const db = getDb();
   if (!db.prepare("SELECT 1 FROM orders WHERE id = ?").get(id)) return NextResponse.json({ error: "订单不存在" }, { status: 404 });

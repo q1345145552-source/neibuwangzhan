@@ -52,3 +52,41 @@ export function orderAccessResponse(db: Database.Database, auth: OrderViewer, or
   }
   return null;
 }
+
+export const ORDER_MONEY_ERROR = "金额和收款只有负责人、收款人和管理员能看";
+
+/** 老板 2026 年 12 月 2 日定：经办人和待分类旁观员工能看单，不能看钱。列表一次 SQL 判断。 */
+export function orderMoneyScope(db: Database.Database, auth: OrderViewer, alias = "o"): { clause: string; params: string[] } {
+  if (auth.role === "admin") return { clause: "1 = 1", params: [] };
+  if (auth.role !== "employee") return { clause: "0 = 1", params: [] };
+  registerNames(db);
+  const name = auth.name.trim().toLowerCase();
+  if (!name) return { clause: "0 = 1", params: [] };
+  return {
+    clause: `(order_access_has_name(${alias}.responsible_person, ?) = 1
+      OR ${alias}.id IN (SELECT order_id FROM finances WHERE type = 'income' AND order_access_name(created_by) = ?))`,
+    params: [name, name],
+  };
+}
+
+export function canViewOrderMoney(db: Database.Database, auth: OrderViewer, orderId: string): boolean {
+  if (auth.role === "admin") return true;
+  const scope = orderMoneyScope(db, auth);
+  return Boolean(db.prepare(`SELECT 1 FROM orders o WHERE o.id = ? AND ${scope.clause}`).get(orderId, ...scope.params));
+}
+
+/** 只收紧员工，客户继续走原入口的规则；先检查订单权限以保留上一轮错误语义。 */
+export function orderMoneyResponse(db: Database.Database, auth: OrderViewer, orderId: string): NextResponse | null {
+  const denied = orderAccessResponse(db, auth, orderId);
+  if (denied) return denied;
+  return auth.role === "employee" && !canViewOrderMoney(db, auth, orderId)
+    ? NextResponse.json({ error: ORDER_MONEY_ERROR }, { status: 403 }) : null;
+}
+
+/** 在序列化前删除字段，不能用 null/0 或前端遮挡代替权限过滤。 */
+export function withoutOrderMoney<T extends object>(order: T) {
+  const result = { ...order } as Record<string, unknown>;
+  for (const key of ["total_amount", "monthly_rent", "currency", "payment", "client_billing",
+    "agent_rebate", "agent_rebates", "rebate", "rebate_amount", "rebate_cents", "rebate_currency"]) delete result[key];
+  return { ...result, can_view_money: false };
+}
