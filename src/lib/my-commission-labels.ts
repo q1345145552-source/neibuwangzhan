@@ -16,6 +16,8 @@ export const myCommissionLabels = {
   type: "ประเภท / 类型",
   status: "สถานะ / 状态",
   total: "ยอดรวมประจำเดือน / 月合计",
+  thisMonth: "ค่าคอมมิชชั่นเดือนนี้ / 本月返佣",
+  receivable: "ยอดที่ต้องเก็บ / 应收",
   orderTotal: "ยอดคำสั่งซื้อ / 订单金额",
   noRate: "ยังไม่ได้กำหนดสัดส่วน / 未设比例",
   empty: "ยังไม่มีรายการ / 暂无记录",

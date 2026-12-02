@@ -76,6 +76,7 @@ async function main() {
     const verified = await post('/api/orders/PARTIAL14/finances/verify', auth.tokens.admin, { finance_id: auth.receipts.PARTIAL14[1], action: 'arrived' }); assert.equal(verified.status, 200);
     browser('reload'); browser('wait', ['--selector', '[data-ledger-key]']);
     assert.equal(evaluate(`document.querySelectorAll('${selector}').length`), 0);
+    evaluate("document.querySelectorAll('[data-month-group]').forEach(d=>{d.open=true})");
     const closedSelector = evaluate("JSON.stringify(Array.from(document.querySelectorAll('[data-ledger-key]')).find(e=>e.textContent.includes('PARTIAL14')).getAttribute('data-ledger-key'))");
     const closed = `[data-ledger-key=${closedSelector}]`; open(closed);
     assert(text(closed + ' [data-deal-at]').includes('2026-12-01 10:00')); assert(text(closed).includes('取收齐款那笔收款的录入时间'));

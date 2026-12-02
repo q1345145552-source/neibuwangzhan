@@ -26,8 +26,9 @@ async function main() {
       await new Promise(r=>setTimeout(r,100));
     }
     page=command(['tab','create','--url',origin+'/login']).browserPageId;browser('snapshot',['--interactive']);
-    login(auth.tokens.employee);wait('ค่าคอมมิชชั่นของฉัน / 我的返佣');browser('wait',['--selector','[data-estimate-order="PARTIAL"]']);
-    const mainText=evaluate("document.querySelector('main').innerText");
+    login(auth.tokens.employee);wait('ค่าคอมมิชชั่นของฉัน');browser('wait',['--selector','[data-estimate-order="PARTIAL"]']);
+    evaluate("document.querySelectorAll('[data-month-group]').forEach(d=>{d.open=true})");
+    const mainText=evaluate("document.querySelector('main').innerText").replace(/\s+/g,' ');
     for(const text of ['ปิดการขายแล้ว / 已成交','ค่าคอมมิชชั่นที่คาดว่าจะได้รับ / 预计返佣','รวมในสลิปเงินเดือนแล้ว / 已进工资单','รอรวมในสลิปเงินเดือน / 待进工资单','รอกำหนดอัตราแลกเปลี่ยน / 待设汇率','ยังเก็บเงินไม่ครบ / 还没收齐款','เก็บแล้ว / 已收','-200.00','เรียกคืน / 扣回','คืนค่าคอมมิชชั่น / 补回','ปรับด้วยตนเอง / 手动调整'])assert(mainText.includes(text),text);
     for(const secret of ['绝密员工乙','私密管理员','OTHER-SECRET','OTHER-FORECAST'])assert(!mainText.includes(secret),secret);
     assert.equal(evaluate("document.querySelector('[data-my-commissions]').querySelectorAll('input,select,textarea,button,a').length"),0,'页面完全只读');
@@ -46,11 +47,13 @@ async function main() {
     db.prepare('UPDATE commission_participants SET enabled=0 WHERE employee_id=?').run(auth.ids.employee);
     browser('reload');wait('คุณยังไม่ได้เข้าร่วมระบบค่าคอมมิชชั่น กรุณาติดต่อหัวหน้า / 你还没有参与返佣，请联系老板');
     assert.equal(evaluate("document.querySelector('main').innerText.trim()"),'คุณยังไม่ได้เข้าร่วมระบบค่าคอมมิชชั่น กรุณาติดต่อหัวหน้า / 你还没有参与返佣，请联系老板');
+    assert(evaluate("(()=>{const s=getComputedStyle(document.querySelector('[data-commission-disabled]'));return s.display==='flex'&&s.alignItems==='center'&&s.justifyContent==='center'&&s.textAlign==='center'})()"),'关闭提示居中');
     db.prepare('UPDATE commission_participants SET enabled=1 WHERE employee_id=?').run(auth.ids.employee);
     browser('reload');browser('wait',['--selector','[data-estimate-order="PARTIAL"]']);
     console.log('UI PASS 07：关闭只显示一句提示，重开恢复。');
     login(auth.tokens.empty);wait('ยังไม่มีรายการ / 暂无记录');assert.equal(evaluate("document.querySelector('[data-my-commissions]').querySelectorAll('article').length"),0);
     assert.equal(evaluate("document.querySelector('[data-my-commissions]').innerText.split('ยังไม่มีรายการ / 暂无记录').length-1"),2);
+    assert(evaluate("Array.from(document.querySelectorAll('[data-my-commissions] section p')).filter(e=>e.textContent==='ยังไม่มีรายการ / 暂无记录').every(e=>getComputedStyle(e).textAlign==='center')"));
     console.log('UI PASS 10：无返佣员工两块为空。');
     login(auth.tokens.admin);wait('ยังไม่มีรายการ / 暂无记录');assert.equal(evaluate("document.querySelectorAll('[data-my-commissions] article').length"),0);
     login(auth.tokens.client);wait('ไม่มีสิทธิ์เข้าถึง / 没有权限');assert.equal(evaluate("document.querySelectorAll('a[href=\"/internal/my-commissions\"]').length"),0);
