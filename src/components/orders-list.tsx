@@ -4,13 +4,15 @@ import { useState, useEffect, useRef } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Plus, Search, ArrowUpDown, Trash2, Download } from "lucide-react";
-import { fetchOrders, fetchBusinessTypes, deleteOrder, orderStatusLabel, orderStatusClass } from "@/lib/api";
+import { fetchOrders, fetchBusinessTypes, fetchEmployees, deleteOrder, orderStatusLabel, orderStatusClass } from "@/lib/api";
 import { useAuth } from "@/components/auth-provider";
 import type { Order, BusinessType } from "@/lib/api";
 import { cn, toThaiTime, formatCurrency } from "@/lib/utils";
 import { exportToExcel, type ExportColumn } from "@/lib/export";
 import { OpenCustomerAccountButton } from "@/components/storefront-account-dialog";
 import { bangkokDateStr } from "@/lib/time";
+import { activeOrderOwnerNames, initialOrderQuickFilter, isMyOrder, needsOrderOwner, type OrderQuickFilter } from "@/lib/order-list-filters";
+import { Button } from "@/components/ui/button";
 
 /** 订单管理列表；unclassifiedOnly 时只列「待分类」业务线（侧栏「待分类（待领取）」，2026-10-15） */
 export function OrdersList({ unclassifiedOnly = false }: { unclassifiedOnly?: boolean }) {
@@ -28,17 +30,24 @@ export function OrdersList({ unclassifiedOnly = false }: { unclassifiedOnly?: bo
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [loading, setLoading] = useState(true);
   const { user } = useAuth();
-  // 快捷筛选（2026-10-16）：我负责的 / 还没人负责 / 卡住的 / 办完没收齐
-  const [quick, setQuick] = useState<"all" | "mine" | "unowned" | "blocked" | "overdue" | "unpaid">(() => {
-    const q = searchParams.get("quick");
-    return q === "mine" || q === "unowned" || q === "blocked" || q === "overdue" || q === "unpaid" ? q : "all";
-  });
+  const [quick, setQuick] = useState<OrderQuickFilter>(() => initialOrderQuickFilter(searchParams, user?.role, unclassifiedOnly));
+  const [activeOwners, setActiveOwners] = useState<Set<string> | null>(null);
+  const [ownersError, setOwnersError] = useState(false);
+  useEffect(() => {
+    if (user?.role !== "admin") return;
+    let ignore = false;
+    fetchEmployees().then(employees => {
+      if (!ignore) setActiveOwners(activeOrderOwnerNames(employees));
+    }).catch(() => { if (!ignore) setOwnersError(true); });
+    return () => { ignore = true; };
+  }, [user?.role]);
   useEffect(() => {
     const params = new URLSearchParams();
     if (search) params.set("q", search);
     if (statusFilter !== "all") params.set("status", statusFilter);
     if (businessFilter !== "all" && !unclassifiedOnly) params.set("biz", businessFilter);
-    if (quick !== "all") params.set("quick", quick);
+    // 显式保留 all，员工刷新或从详情返回时才不会又套用默认 mine。
+    params.set("quick", quick);
     const next = params.toString();
     if (next !== searchParams.toString()) router.replace(next ? `${pathname}?${next}` : pathname, { scroll: false });
     // 只在筛选变了时写网址；searchParams 跟着网址变，不放进依赖免得来回写
@@ -96,16 +105,14 @@ export function OrdersList({ unclassifiedOnly = false }: { unclassifiedOnly?: bo
     return !q || o.id.toLowerCase().includes(q) || (o.display_no || "").toLowerCase().includes(q) || o.customer_name.toLowerCase().includes(q) ||
       (o.trademark_name || "").toLowerCase().includes(q) || (o.source_order_no || "").toLowerCase().includes(q);
   };
-  const me = (user?.name || "").trim().toLowerCase();
-  const owners = (o: Order) => (o.responsible_person || "").split(/[\/、,，]/).map((x) => x.trim().toLowerCase()).filter(Boolean);
   const live = (o: Order) => o.status !== "客户取消" && o.status !== "已完成";
   // 办完没收齐：订单金额填了就按同币种已到账比；金额没填就看有没有核对过到账的收入。商城单的钱以商城账单为准，不算
   // 客户站来的单：客户站账单标了已付也算收到（钱可能是在客户站确认的）
   const unpaidDone = (o: Order) => o.status === "已完成" && o.source_system !== "commerce" && o.payment?.client_billing !== "paid" &&
     (Number(o.total_amount) > 0 ? (o.payment?.arrived || 0) < Number(o.total_amount) : !o.payment?.has_arrived);
   const quickTest = (key: typeof quick, o: Order) =>
-    key === "mine" ? owners(o).includes(me) && o.status !== "客户取消"
-    : key === "unowned" ? owners(o).length === 0 && live(o)
+    key === "mine" ? isMyOrder(o, user?.name || "")
+    : key === "unowned" ? user?.role === "admin" && activeOwners !== null && needsOrderOwner(o, activeOwners)
     : key === "blocked" ? (o.progress?.blocked.length || 0) > 0 && live(o)
     : key === "overdue" ? !!o.progress?.overdue && live(o)
     : key === "unpaid" ? unpaidDone(o)
@@ -143,16 +150,16 @@ export function OrdersList({ unclassifiedOnly = false }: { unclassifiedOnly?: bo
   };
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex min-w-0 flex-col gap-6 [contain:inline-size]">
       {/* Row 1: Title + new order button */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="font-display text-2xl font-light tracking-tight text-[var(--foreground)]" style={{ textWrap: "balance" }}>{unclassifiedOnly ? "待分类（待领取）" : "订单管理"}</h1>
           <p className="mt-1 text-sm text-[var(--muted-foreground)]">{loading ? "加载中..." : unclassifiedOnly
             ? `一共 ${orders.length} 条，其中 ${orders.filter((o) => !(o.responsible_person || "").trim() && o.status !== "客户取消" && o.status !== "已完成").length} 条还没人领。点进订单，在「编辑」里填上负责人就是认领，再改派到对应业务线。`
             : `一共 ${orders.length} 条，搜一下更快`}</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button onClick={handleExport} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 py-2 text-sm font-medium transition-all hover:bg-[var(--muted)]">
             <Download className="size-3.5" />导出
           </button>
@@ -195,13 +202,13 @@ export function OrdersList({ unclassifiedOnly = false }: { unclassifiedOnly?: bo
           <option value="客户取消">客户取消</option>
         </select>
         {user?.role !== "client" && (
-          <div className="flex flex-wrap gap-1 rounded-lg border border-[var(--border)] bg-[var(--muted)] p-0.5" role="group" aria-label="快捷筛选">
-            {([["all", "全部"], ["mine", "我负责的"], ["unowned", "还没人负责"], ["blocked", "卡住的"], ["overdue", "超时的"], ["unpaid", "办完没收齐"]] as const).map(([key, label]) => (
-              <button key={key} type="button" onClick={() => setQuick(key)} aria-pressed={quick === key}
+          <div className="flex max-w-full flex-wrap gap-1 rounded-lg border border-[var(--border)] bg-[var(--muted)] p-0.5" role="group" aria-label="快捷筛选">
+            {([["all", "全部"], ["mine", "我负责的"], ["unowned", "没人负责或已离职"], ["blocked", "卡住的"], ["overdue", "超时的"], ["unpaid", "办完没收齐"]] as const).filter(([key]) => key !== "unowned" || user?.role === "admin").map(([key, label]) => (
+              <Button size="sm" variant="ghost" key={key} type="button" onClick={() => setQuick(key)} aria-pressed={quick === key} disabled={key === "unowned" && activeOwners === null}
                 className={cn("rounded-md px-2.5 py-1 text-xs font-medium transition-colors", quick === key ? "bg-[var(--background)] text-[var(--foreground)] shadow-sm" : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]")}>
                 {label}
-                {key !== "all" && <span className="ml-1 tabular-nums">{orders.filter((o) => matchesSearch(o) && quickTest(key, o)).length}</span>}
-              </button>
+                {key !== "all" && <span className="ml-1 tabular-nums">{key === "unowned" && activeOwners === null ? "…" : orders.filter((o) => matchesSearch(o) && quickTest(key, o)).length}</span>}
+              </Button>
             ))}
           </div>
         )}
@@ -212,6 +219,8 @@ export function OrdersList({ unclassifiedOnly = false }: { unclassifiedOnly?: bo
         </select>
         )}
       </div>
+
+      {user?.role === "admin" && activeOwners === null && (ownersError || quick === "unowned") && <p role="status" className="text-sm text-[var(--muted-foreground)]">{ownersError ? "员工名单加载失败，请刷新后再查看没人负责或已离职的订单。" : "正在加载员工名单…"}</p>}
 
       <div className="overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--background)]">
         <table className="w-full text-sm">

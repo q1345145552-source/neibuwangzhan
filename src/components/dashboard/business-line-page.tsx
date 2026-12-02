@@ -7,6 +7,9 @@ import { fetchOrders, fetchBusinessTypes, orderStatusLabel, orderStatusClass } f
 import type { Order, BusinessType } from "@/lib/api";
 import { cn, toThaiTime, formatCurrency } from "@/lib/utils";
 import { productDescription } from "@/lib/order-product";
+import { useAuth } from "@/components/auth-provider";
+import { isMyOrder, type OrderScope } from "@/lib/order-list-filters";
+import { Button } from "@/components/ui/button";
 
 interface BusinessLinePageProps {
   businessKey: string;
@@ -23,6 +26,8 @@ const accentStyles = (hue: number) => ({
 });
 
 export function BusinessLinePage({ businessKey, label, accentHue, description, subServiceType, subServiceTypes }: BusinessLinePageProps) {
+  const { user } = useAuth();
+  const [scope, setScope] = useState<OrderScope>(() => user?.role === "employee" ? "mine" : "all");
   // 用字符串当依赖：传数组时每次渲染都是新数组，直接放进依赖会反复拉数据
   const subKey = subServiceTypes ? subServiceTypes.join("|") : subServiceType ?? null;
   const [orders, setOrders] = useState<Order[]>([]);
@@ -54,25 +59,26 @@ export function BusinessLinePage({ businessKey, label, accentHue, description, s
     // eslint-disable-next-line react-hooks/exhaustive-deps -- subKey 已包含 subServiceType / subServiceTypes 的内容
   }, [businessKey, subKey]);
 
+  const scopedOrders = useMemo(() => scope === "mine" ? orders.filter(order => isMyOrder(order, user?.name || "")) : orders, [orders, scope, user?.name]);
   const stats = useMemo(() => {
-    const total = orders.length;
-    const inProgress = orders.filter((o) => o.status === "进行中").length;
-    const completed = orders.filter((o) => o.status === "已完成").length;
-    const pending = orders.filter((o) => o.status === "待处理").length;
+    const total = scopedOrders.length;
+    const inProgress = scopedOrders.filter((o) => o.status === "进行中").length;
+    const completed = scopedOrders.filter((o) => o.status === "已完成").length;
+    const pending = scopedOrders.filter((o) => o.status === "待处理").length;
     // 按币种分别汇总，人民币和泰铢不能直接相加
-    const cnyAmount = orders.filter((o) => (o.currency || "CNY") === "CNY").reduce((sum, o) => sum + o.total_amount, 0);
-    const thbAmount = orders.filter((o) => o.currency === "THB").reduce((sum, o) => sum + o.total_amount, 0);
+    const cnyAmount = scopedOrders.filter((o) => (o.currency || "CNY") === "CNY").reduce((sum, o) => sum + o.total_amount, 0);
+    const thbAmount = scopedOrders.filter((o) => o.currency === "THB").reduce((sum, o) => sum + o.total_amount, 0);
     return { total, inProgress, completed, pending, cnyAmount, thbAmount };
-  }, [orders]);
+  }, [scopedOrders]);
 
   const filteredOrders = (search
-    ? orders.filter((o) =>
+    ? scopedOrders.filter((o) =>
         o.id.toLowerCase().includes(search.toLowerCase()) ||
         (o.display_no || "").toLowerCase().includes(search.toLowerCase()) ||
         o.customer_name.toLowerCase().includes(search.toLowerCase()) ||
         (o.trademark_name || "").toLowerCase().includes(search.toLowerCase())
       )
-    : orders).filter((o) => statusFilter === "all" || o.status === statusFilter);
+    : scopedOrders).filter((o) => statusFilter === "all" || o.status === statusFilter);
 
   const a = accentStyles(accentHue);
   // 「产品描述」（2026-11-10）：屏幕 ≥1280 单独一列；更窄时这一列收起，改在客户名下面小字显示。
@@ -93,7 +99,7 @@ export function BusinessLinePage({ businessKey, label, accentHue, description, s
   }
 
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex min-w-0 flex-col gap-8 [contain:inline-size]">
       <div>
         <div className="flex items-center gap-2 mb-1">
           <Link href="/" className="shrink-0 rounded-md p-1 text-[var(--muted-foreground)] hover:bg-[var(--muted)] transition-colors" aria-label="返回仪表盘">
@@ -103,6 +109,12 @@ export function BusinessLinePage({ businessKey, label, accentHue, description, s
         </div>
         <p className="mt-1.5 text-sm text-[var(--muted-foreground)] leading-relaxed">{description}</p>
       </div>
+
+      {user?.role !== "client" && <div role="group" aria-label="订单范围" className="flex max-w-full flex-wrap gap-1 self-start rounded-lg border border-[var(--border)] bg-[var(--muted)] p-0.5">
+        {([["mine", "我负责的"], ["all", "全部"]] as const).map(([key, text]) => <Button key={key} size="sm" variant="ghost" type="button" aria-pressed={scope === key} onClick={() => setScope(key)} className={cn(scope === key ? "bg-[var(--background)] text-[var(--foreground)] shadow-sm" : "text-[var(--muted-foreground)]")}>
+          {text}
+        </Button>)}
+      </div>}
 
       <div className={cn("rounded-2xl border px-6 py-5 shadow-[0_2px_6px_rgba(0,0,0,0.04)]", a.accentBorder)}>
         <div className="flex flex-wrap items-end gap-6">
@@ -129,8 +141,8 @@ export function BusinessLinePage({ businessKey, label, accentHue, description, s
           <h2 className="text-sm font-medium text-[var(--foreground)]">{stats.total > 0 ? `共 ${stats.total} 条订单` : "还没有订单"}</h2>
         </div>
         <div className="flex flex-wrap gap-2 w-full">
-          <div className="flex gap-2 flex-1 sm:flex-none">
-            <div className="relative flex-1 sm:w-56">
+          <div className="flex min-w-0 gap-2 flex-1 sm:flex-none">
+            <div className="relative min-w-0 flex-1 sm:w-56">
               <Search className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-[var(--muted-foreground)]" />
               <input
                 ref={searchInputRef}
