@@ -386,7 +386,7 @@ function InternalPageContent() {
       const res = await fetchWithAuth(`/api/attendance/export?type=detail&month=${attendanceMonth}`, { cache: "no-store" });
       if (!res.ok) { const e = await res.json().catch(() => ({})); alert(e.error || "导出失败"); return; }
       const blob = await res.blob();
-      downloadXlsx(blob, `考勤明细_${attendanceMonth}.xlsx`);
+      downloadXlsx(blob, `考勤明细_${attendanceMonth}.${res.headers.get("Content-Type")?.includes("application/zip") ? "zip" : "xlsx"}`);
     } catch { alert("导出失败"); }
   };
 
@@ -395,7 +395,7 @@ function InternalPageContent() {
       const res = await fetchWithAuth(`/api/attendance/export?type=summary&month=${attendanceMonth}`, { cache: "no-store" });
       if (!res.ok) { const e = await res.json().catch(() => ({})); alert(e.error || "导出失败"); return; }
       const blob = await res.blob();
-      downloadXlsx(blob, `考勤汇总_${attendanceMonth}.xlsx`);
+      downloadXlsx(blob, `考勤汇总_${attendanceMonth}.${res.headers.get("Content-Type")?.includes("application/zip") ? "zip" : "xlsx"}`);
     } catch { alert("导出失败"); }
   };
 

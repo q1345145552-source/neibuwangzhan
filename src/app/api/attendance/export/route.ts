@@ -3,6 +3,7 @@ import { getDb } from "@/lib/db";
 import { verifyAuth, isStaff } from "@/lib/auth";
 import { bangkokToday, bangkokLastDayOfMonth, toThaiTimeOnly, bangkokTimeToUtc } from "@/lib/time";
 import * as XLSX from "xlsx";
+import { attendanceSickNotes, sickNotesZip } from "@/lib/attendance-sick-notes";
 
 // GET /api/attendance/export?type=detail|summary&month=YYYY-MM
 // 仅管理员可导出（员工不可见按钮、也无法调用此接口）
@@ -12,10 +13,13 @@ export async function GET(req: NextRequest) {
   if (!isStaff(auth)) return NextResponse.json({ error: "仅员工可操作" }, { status: 403 });
   if (auth.role !== "admin") return NextResponse.json({ error: "仅管理员可导出" }, { status: 403 });
 
-  const db = getDb();
   const { searchParams } = new URL(req.url);
   const type = searchParams.get("type") || "detail";
   const month = searchParams.get("month") || bangkokToday().slice(0, 7); // YYYY-MM
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || month.startsWith("0000-")) {
+    return NextResponse.json({ error: "月份格式错误，请使用 YYYY-MM" }, { status: 400 });
+  }
+  const db = getDb();
 
   const [y, m] = month.split("-").map(Number);
   const lastDay = bangkokLastDayOfMonth(y, m);
@@ -37,7 +41,7 @@ export async function GET(req: NextRequest) {
     const header = ["日期", "签到时间", "签退时间", "工作小时数", "请假类型"];
     // 原明细仍按员工顺序、每人 lastDay 行生成；仅拆分工作表并去掉重复的员工列。
     const rows = buildDetailRows(db, employees, month, from, to, lastDay);
-    const usedNames = new Set<string>();
+    const usedNames = new Set<string>(["病假条"]);
     employees.forEach((employee, index) => {
       const employeeRows = rows.slice(index * lastDay, (index + 1) * lastDay).map(row => row.slice(1));
       XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([header, ...employeeRows]), employeeSheetName(employee.name, usedNames));
@@ -45,17 +49,28 @@ export async function GET(req: NextRequest) {
     // 空员工范围也返回可打开的文件，保留原来空导出的表头行为。
     if (!employees.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([header]), "明细");
   }
+  const sickNotes = await attendanceSickNotes(db, from, to);
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(sickNotes.rows), "病假条");
   const buf = XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer;
-  const body = new Uint8Array(buf);
 
   const filename = isSummary
     ? `attendance_summary_${month}.xlsx`
     : `attendance_detail_${month}.xlsx`;
+  const zipFilename = `${isSummary ? "考勤汇总" : "考勤明细"}_${month}.zip`;
+  const zipped = sickNotes.files.length > 0;
+  const body = new Uint8Array(zipped ? sickNotesZip([
+    { name: filename, data: buf },
+    { name: "病假条/", data: Buffer.alloc(0) },
+    ...sickNotes.files,
+  ]) : buf);
 
   return new NextResponse(body, {
     headers: {
-      "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      "Content-Disposition": `attachment; filename="${filename}"`,
+      "Content-Type": zipped ? "application/zip" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "Content-Disposition": zipped
+        ? `attachment; filename="attendance_${isSummary ? "summary" : "detail"}_${month}.zip"; filename*=UTF-8''${encodeURIComponent(zipFilename)}`
+        : `attachment; filename="${filename}"`,
+      "Cache-Control": "private, no-store",
     },
   });
 }
