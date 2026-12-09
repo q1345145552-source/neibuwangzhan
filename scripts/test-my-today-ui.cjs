@@ -11,10 +11,10 @@ const browser=(name,args=[])=>command([name,'--page',page,...args]);
 const evaluate=expression=>JSON.parse(browser('eval',['--expression',`(async()=>JSON.stringify({value:await eval(${JSON.stringify(expression)})}))()`]).result).value;
 const wait=selector=>browser('wait',['--selector',selector]);
 const login=token=>evaluate(`localStorage.setItem('authToken',${JSON.stringify(token)});location.href='/my-today'`);
-const summaryKeys=['overdue','must_do','followed'];
+const summaryKeys=['overdue','must_do','followed','other_steps','certificates'];
 function checkZeroOverdue() {
   assert.equal(evaluate("document.querySelector('[data-summary-link=overdue] [data-summary-number]').textContent"),'0');
-  assert(evaluate("getComputedStyle(document.querySelector('[data-summary-link=overdue] [data-summary-number]')).color===getComputedStyle(document.querySelector('[data-summary-link=must_do] [data-summary-number]')).color"),'零超时使用普通文字颜色');
+  assert(evaluate("document.querySelector('[data-summary-link=overdue]').getAttribute('aria-disabled')==='true'&&!document.querySelector('[data-summary-link=overdue]').hasAttribute('href')&&parseFloat(getComputedStyle(document.querySelector('[data-summary-link=overdue]')).opacity)<1"),'零超时淡色且不可点击');
   assert.equal(evaluate("document.querySelectorAll('[data-section=overdue]').length"),0);
 }
 function checkSummaryScroll(key, exists=true) {
@@ -22,7 +22,7 @@ function checkSummaryScroll(key, exists=true) {
     window.scrollTo(0,0);
     const target=document.querySelector('[data-section=${key}]');
     const expected=target?Math.min(document.documentElement.scrollHeight-window.innerHeight,target.getBoundingClientRect().top-24):0;
-    document.querySelector('[data-summary-link=${key}]').click();
+    document.querySelector('[data-summary-link=${key}]')?.click();
     const section=document.querySelector('[data-section=${key}]');
     return {scroll:window.scrollY,top:section?.getBoundingClientRect().top,expected,path:location.pathname};
   })()`);
@@ -62,24 +62,24 @@ async function main() {
     const detail=evaluate("document.querySelector('[data-section=overdue] [data-detail]').textContent");
     for(const part of [`ดำเนินการแล้ว ${late.elapsed_days} วันทำการ / 已办 ${late.elapsed_days} 工作日`,`กำหนด ${late.expected_days} วัน / 设定 ${late.expected_days} 天`,`เกินกำหนด ${late.elapsed_days-late.expected_days} วัน / 超 ${late.elapsed_days-late.expected_days} 天`]) assert(detail.includes(part),part);
     assert(evaluate("(() => {const number=document.querySelector('[data-summary-link=overdue] [data-summary-number]'),row=document.querySelector('[data-section=overdue] [data-item] a'),days=document.querySelector('[data-overdue-days]');return getComputedStyle(number).color===getComputedStyle(row).borderLeftColor&&getComputedStyle(number).color===getComputedStyle(days).color&&parseFloat(getComputedStyle(row).borderLeftWidth)===3&&getComputedStyle(number).color!==getComputedStyle(document.querySelector('[data-summary-link=must_do] [data-summary-number]')).color;})()"),'超时数字、竖线、超出天数同为警告色');
-    assert(evaluate("Array.from(document.querySelectorAll('[data-item] a')).every(a=>a.querySelector('[data-row-arrow]'))"),'每条右侧有箭头');
-    assert(evaluate("(() => {const badge=document.querySelector('[data-section=other_steps] span.rounded');return !!badge&&getComputedStyle(badge).backgroundColor!==getComputedStyle(document.querySelector('[data-section=overdue] a')).borderLeftColor&&getComputedStyle(badge).color===getComputedStyle(document.querySelector('[data-section=followed] span.rounded')).color;})()"),'闲置标记使用较轻的提醒色，饱和徽章用白字');
+    assert(evaluate("Array.from(document.querySelectorAll('[data-item] a')).every(a=>a.closest('[data-section]').dataset.section==='must_do'?a.querySelector('[data-row-action]'):a.querySelector('[data-row-arrow]'))"),'必做项有去向文字，其余每条右侧有箭头');
+    assert(evaluate("(() => {const badge=document.querySelector('[data-section=other_steps] [data-item] span.rounded');return !!badge&&getComputedStyle(badge).backgroundColor!==getComputedStyle(document.querySelector('[data-section=overdue] a')).borderLeftColor&&getComputedStyle(badge).color===getComputedStyle(document.querySelector('[data-section=followed] [data-item] span.rounded')).color;})()"),'闲置标记使用较轻的提醒色，饱和徽章用白字');
     for(const width of [390,1440]) {
       browser('viewport',['--width',String(width),'--height','700',...(width<768?['--mobile']:[])]);
       evaluate('window.scrollTo(0,0)');
       const boxes=evaluate("Array.from(document.querySelectorAll('[data-summary-link]')).map(a=>({top:a.getBoundingClientRect().top,width:a.getBoundingClientRect().width,client:a.clientWidth,scroll:a.scrollWidth}))");
-      assert.equal(boxes.length,3); assert(boxes.every(b=>b.width>0&&b.scroll<=b.client&&Math.abs(b.top-boxes[0].top)<1),'三个数字块同行且不横滚');
+      assert.equal(boxes.length,5); assert(boxes.every(b=>b.width>0&&b.scroll<=b.client&&Math.abs(b.top-boxes[0].top)<1),'五个数字块同行，块内不溢出');
       assert(evaluate('document.documentElement.scrollWidth<=window.innerWidth'),`横向溢出 ${width}`);
       assert(evaluate("Array.from(document.querySelectorAll('[data-item] a')).every(a=>a.getBoundingClientRect().height>=44&&a.scrollWidth<=a.clientWidth)"),'点击区域及文字不溢出');
       assert(evaluate("Array.from(document.querySelectorAll('[data-item] a span')).every(e=>getComputedStyle(e).textOverflow!=='ellipsis'&&getComputedStyle(e).webkitLineClamp==='none')"),'内容不截断');
       const screenshot=path.join(fixture,`top-${width}.png`); fs.copyFileSync(browser('screenshot').path,screenshot);
-      console.log(`UI PASS 14 / 修复1-2：${width} 三数字块同行、超时警告色/竖线、已办 ${late.elapsed_days} / 设定 ${late.expected_days} / 超 ${late.elapsed_days-late.expected_days} 双语、每条箭头、无横向滚动/截断、点击高度至少 44；顶部截图 ${screenshot}`);
+      console.log(`UI PASS 14 / 修复1-2：${width} 五数字块同行、超时警告色/竖线、已办 ${late.elapsed_days} / 设定 ${late.expected_days} / 超 ${late.elapsed_days-late.expected_days} 双语、每条箭头、无横向滚动/截断、点击高度至少 44；顶部截图 ${screenshot}`);
       for(const key of summaryKeys) checkSummaryScroll(key);
       evaluate("document.querySelector('[data-section=certificates]').scrollIntoView({block:'center'})");
       console.log(`底部截图 ${width}: ${browser('screenshot').path}`);
       evaluate('window.scrollTo(0,0)');
     }
-    console.log('UI PASS 修复1-4：390/1440 下三个数字块分别滚到对应块，底部受可滚动距离限制时目标仍可见。');
+    console.log('UI PASS 修复1-4：390/1440 下五个数字块分别滚到对应块，底部受可滚动距离限制时目标仍可见。');
     for(const key of keys) {
       const selector=`[data-section=${key}] [data-item] a`;
       evaluate(`document.querySelector(${JSON.stringify(selector)}).scrollIntoView({block:'center'})`);
@@ -104,8 +104,8 @@ async function main() {
     browser('wait',['--text','确认工资单']); wait('[data-section="certificates"]');
     assert.equal(evaluate(`document.querySelectorAll('[data-item="todo:${auth.urgent}"]').length`),0);
     assert.equal(evaluate("document.querySelectorAll('[data-item=report],[data-item=attendance]').length"),0);
-    assert.equal(evaluate("document.querySelector('[data-section=must_do] [data-count]').innerText"),'(2)');
-    assert.equal(evaluate("document.querySelector('[data-section=followed] [data-count]').innerText"),'(2)');
+    assert.equal(evaluate("document.querySelector('[data-section=must_do] [data-count]').innerText"),'2');
+    assert.equal(evaluate("document.querySelector('[data-section=followed] [data-count]').innerText"),'2');
     console.log('UI PASS 02：刷新后三条消失，件数随之变为 2/2。');
     db.prepare("UPDATE order_steps SET status='已完成',completed_at=datetime('now') WHERE id=?").run(auth.late);
     browser('reload'); wait('[data-section="other_steps"]');
@@ -120,8 +120,8 @@ async function main() {
     login(auth.tokens.empty); wait('[data-empty]');
     assert.equal(evaluate("document.querySelector('[data-empty]').textContent"),'วันนี้ไม่มีงานค้าง / 今天没有欠着的事');
     assert.equal(evaluate("document.querySelectorAll('[data-section]').length"),0);
-    checkZeroOverdue(); for(const key of summaryKeys) checkSummaryScroll(key,false);
-    console.log('UI PASS 修复1-3/4：零超时显示普通色 0，超时块隐藏；三个目标块均缺失时点击安全。');
+    assert.equal(evaluate("document.querySelectorAll('[data-summary-link]').length"),0); for(const key of summaryKeys) checkSummaryScroll(key,false);
+    console.log('UI PASS 修复1-3/4：零超时显示淡色 0 且不可点击；全空时仅空态卡片，五个目标均缺失时安全。');
     console.log('UI PASS 09：空态文案正确，五块全部隐藏。');
     login(auth.tokens.boss); wait('[data-my-today] [data-summary]'); assert.equal(evaluate("document.querySelectorAll('[data-item]').length"),auth.expected.must_do.filter(x=>['attendance','report'].includes(x.kind)).length);
     console.log('UI PASS 13：管理员页面正常，只列自己的日常欠项。');
