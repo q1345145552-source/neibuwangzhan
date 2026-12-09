@@ -29,11 +29,11 @@ function newVisible(role: string | undefined, agencyEnabled: boolean): string[] 
 }
 
 for (const role of ['admin', 'employee', 'client', undefined]) for (const agency of [true, false]) {
-  const expected = [...oldVisible(role, agency), ...(role === 'admin' ? ['返佣设置 /internal/commission-settings', '返佣 /internal/commissions'] : []), ...(role !== 'client' ? ['ค่าคอมมิชชั่นของฉัน / 我的返佣 /internal/my-commissions'] : [])].sort();
+  const expected = [...oldVisible(role, agency), ...(role === 'admin' ? ['返佣设置 /internal/commission-settings', '返佣 /internal/commissions'] : []), ...(role !== 'client' ? ['ค่าคอมมิชชั่นของฉัน / 我的返佣 /internal/my-commissions', 'งานวันนี้ของฉัน / 我的今日 /my-today'] : [])].sort();
   assert.deepEqual(newVisible(role, agency), expected, `${role} agency=${agency}`);
 }
-assert.equal(newVisible('admin', true).length, 61, '本轮只多我的返佣');
-assert.equal(new Set(newVisible('admin', true)).size, 61, '没有重复');
+assert.equal(newVisible('admin', true).length, 62, '本轮只多我的今日');
+assert.equal(new Set(newVisible('admin', true)).size, 62, '没有重复');
 
 // 当前工作区已经恢复原分组；按开工前的位置断言，只在内部管理末尾增加一项。
 assert.deepEqual(NAV_GROUPS.map(g => [g.key, g.label, g.items.map(i => i.name)]), [
@@ -45,7 +45,10 @@ assert.deepEqual(NAV_GROUPS.map(g => [g.key, g.label, g.items.map(i => i.name)])
   ['internal', '内部管理', [...OLD_INTERNAL.filter(([name]) => name !== '代理记账').map(([name]) => name), '返佣', '返佣设置', 'ค่าคอมมิชชั่นของฉัน / 我的返佣']],
   ['tools', '工具', OLD_UTILITY.map(([name]) => name)],
 ]);
-assert.deepEqual(TOP_NAV.map(i => [i.name, i.href]), OLD_NAVIGATION);
+const todayIndex = OLD_NAVIGATION.findIndex(([name]) => name === '我的待办');
+assert.deepEqual(TOP_NAV.map(i => [i.name, i.href]), [...OLD_NAVIGATION.slice(0, todayIndex), ['งานวันนี้ของฉัน / 我的今日', '/my-today'], ...OLD_NAVIGATION.slice(todayIndex)]);
+assert(!newVisible('client', true).some(i => i.includes('/my-today')));
+for (const role of ['admin', 'employee']) assert(newVisible(role, true).some(i => i.includes('/my-today')));
 assert.equal(NAV_GROUPS.filter(g => g.defaultOpen).length, 0, '原有分组默认收起');
 for (const role of ['employee', 'client', undefined]) assert(!newVisible(role, true).some(i => i.startsWith('返佣设置 ') || i.startsWith('返佣 ')));
 

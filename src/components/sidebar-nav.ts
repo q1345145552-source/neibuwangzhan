@@ -56,7 +56,7 @@ import {
 export type NavItem = { name: string; href: string; icon: LucideIcon };
 export type NavGroup = { key: string; label: string; items: NavItem[]; defaultOpen?: boolean };
 
-/** 顶部：不分组、没有标题，共 20 个（「老板今日」只给管理员，放第一个） */
+/** 顶部：不分组、没有标题，共 21 个（「老板今日」只给管理员，放第一个） */
 export const TOP_NAV: NavItem[] = [
   { name: "老板今日", href: "/boss-today", icon: Sunrise },
   { name: "全局搜索", href: "/search", icon: Search },
@@ -65,6 +65,7 @@ export const TOP_NAV: NavItem[] = [
   { name: "仪表盘", href: "/", icon: LayoutDashboard },
   { name: "数据总览", href: "/visualization", icon: BarChart3 },
   { name: "监督看板", href: "/boss-supervision", icon: ShieldCheck },
+  { name: "งานวันนี้ของฉัน / 我的今日", href: "/my-today", icon: Sunrise },
   { name: "我的待办", href: "/todos", icon: ListTodo },
   { name: "工单", href: "/issues", icon: Ticket },
   { name: "我的项目", href: "/projects", icon: FolderKanban },
@@ -158,7 +159,7 @@ export const BOTTOM_NAV: NavItem[] = [];
 /** 只有管理员能看到的菜单项 */
 const ADMIN_ONLY_NAV = new Set(["老板今日", "数据总览", "监督看板", "我的项目", "员工动态", "办理月报", "流程设置", "代理记账", "返佣设置", "返佣"]);
 /** 客户账号（内部系统的 client 角色）看不到的菜单项 */
-const NOT_FOR_CLIENT_NAV = new Set(["全局搜索", "我的文件夹", "公司档案", "通知/规则", "客户评价", "返佣设置", "返佣", "ค่าคอมมิชชั่นของฉัน / 我的返佣"]);
+const NOT_FOR_CLIENT_NAV = new Set(["全局搜索", "我的文件夹", "公司档案", "通知/规则", "客户评价", "返佣设置", "返佣", "ค่าคอมมิชชั่นของฉัน / 我的返佣", "งานวันนี้ของฉัน / 我的今日"]);
 
 export function navForRole(items: NavItem[], role?: string): NavItem[] {
   if (role === "admin") return items;

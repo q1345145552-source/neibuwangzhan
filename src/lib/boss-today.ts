@@ -75,7 +75,7 @@ export function splitNames(raw: string): string[] {
  * 当前这一步 = 第一个未完成的步骤；闲置 = 距订单更新、步骤开始/完成、步骤备注中最晚一次动静的天数。
  * 没有未完成步骤：要么全部办完了还没结单（待结单，由最后一步的经办人去结单），要么这个订单压根没生成步骤。
  */
-export function currentOrderSteps(db: Database.Database): StuckOrder[] {
+export function currentOrderSteps(db: Database.Database, now = new Date()): StuckOrder[] {
   const activeNames = new Set((db.prepare(`SELECT name FROM employees WHERE status IN ${ACTIVE} AND name<>''`).all() as { name: string }[]).map(r => r.name.trim().toLowerCase()));
   const orderRows = db.prepare(`
     SELECT o.id order_id, COALESCE(o.customer_name,'') customer_name, COALESCE(bt.name,'') business,
@@ -83,7 +83,7 @@ export function currentOrderSteps(db: Database.Database): StuckOrder[] {
       COALESCE(s.assignee, (SELECT l.assignee FROM order_steps l WHERE l.order_id=o.id ORDER BY l.step_order DESC LIMIT 1), '') step_assignee,
       COALESCE(o.responsible_person,'') responsible,
       (SELECT COUNT(*) FROM order_steps c WHERE c.order_id=o.id) step_count,
-      julianday('now') - MAX(
+      julianday(?) - MAX(
         COALESCE(julianday(o.updated_at),0), COALESCE(julianday(o.created_at),0),
         COALESCE(julianday(s.started_at),0),
         COALESCE((SELECT MAX(julianday(x.completed_at)) FROM order_steps x WHERE x.order_id=o.id),0),
@@ -92,7 +92,7 @@ export function currentOrderSteps(db: Database.Database): StuckOrder[] {
     FROM orders o
     LEFT JOIN order_steps s ON s.id = (SELECT id FROM order_steps WHERE order_id=o.id AND status<>'已完成' ORDER BY step_order LIMIT 1)
     LEFT JOIN business_types bt ON bt.id=o.business_type_id
-    WHERE o.status IN ('进行中','待处理')`).all() as {
+    WHERE o.status IN ('进行中','待处理')`).all(now.toISOString()) as {
       order_id: string; customer_name: string; business: string; step_name: string | null; step_status: string | null;
       step_assignee: string; responsible: string; step_count: number; idle: number;
     }[];
