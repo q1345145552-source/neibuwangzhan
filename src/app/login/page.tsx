@@ -23,7 +23,17 @@ export default function LoginPage() {
 
   useEffect(() => {
     const stored = getStoredAuthToken();
-    if (stored) router.push("/");
+    if (stored) {
+      // 用户信息与 token 从同一存储读取，兼容「记住我」和当前会话登录。
+      const storage = sessionStorage.getItem("authToken") ? sessionStorage : localStorage;
+      let role: string | undefined;
+      try {
+        role = JSON.parse(storage.getItem("currentUser") || "null")?.role;
+      } catch {
+        // 旧缓存缺失或损坏时仍沿用原来的默认入口。
+      }
+      router.push(role === "employee" ? "/my-today" : "/");
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -58,7 +68,7 @@ export default function LoginPage() {
         return;
       }
       storeAuthSession(data.token, data.user, remember);
-      router.push("/");
+      router.push(data.user.role === "employee" ? "/my-today" : "/");
     } catch {
       setError("网络错误，请重试");
       setLoading(false);
