@@ -7,6 +7,7 @@ import { listMySteps } from "./my-steps";
 import { orderAccessScope } from "./order-access";
 import { orderOwnerNames } from "./order-list-filters";
 import { currentStepTimings } from "./step-overdue";
+import { currentStepEscalations } from "./step-escalation";
 import { parseDbTime } from "./handling-report";
 import { toThaiDate } from "./time";
 import { pendingWorkReportDates } from "./work-report-sync";
@@ -28,6 +29,7 @@ export function myToday(db: Database.Database, employee: Employee, now = new Dat
     WHERE ${scope.clause} AND o.status NOT IN ('已完成','客户取消')`).all(...scope.params) as { id: string; business: string }[];
   const visibleIds = new Set(visibleOrders.map(o => o.id));
   const timings = currentStepTimings(db, now, visibleIds);
+  const escalatedIds = new Set(currentStepEscalations(db, now, visibleIds).map(s => s.step_id));
   // listMySteps 保留 can_start、负责人兜底的现有口径；对经办人再逐名比较，防止 LIKE 的子串误认。
   const assignees = new Map((db.prepare("SELECT id, assignee FROM order_steps").all() as { id: number; assignee: string | null }[]).map(s => [s.id, s.assignee]));
   const steps = listMySteps(db, employee.name, employee).filter(s => visibleIds.has(s.order_id) && (s.via_owner || mine(assignees.get(s.step_id) ?? null)));
@@ -36,7 +38,7 @@ export function myToday(db: Database.Database, employee: Employee, now = new Dat
   const businessByOrder = new Map(visibleOrders.map(o => [o.id, o.business]));
   // 超时提醒的现有归属：当前经办人及订单负责人都要跟进。
   const overdue = timings.filter(s => s.overdue && (mine(s.assignee) || mine(s.owner))).map(s => ({
-    step_id: s.stepId, order_id: s.orderId, business: businessByOrder.get(s.orderId) ?? "", customer: s.customer, step: s.stepName,
+    escalated: escalatedIds.has(s.stepId), step_id: s.stepId, order_id: s.orderId, business: businessByOrder.get(s.orderId) ?? "", customer: s.customer, step: s.stepName,
     href: `/orders/${encodeURIComponent(s.orderId)}`, elapsed_days: s.elapsedDays, expected_days: s.expectedDays!, follow_up: /^(再次)?等待/.test(s.stepName.trim()),
   })).sort((a, b) => (b.elapsed_days - b.expected_days) - (a.elapsed_days - a.expected_days) || a.step_id - b.step_id);
   const overdueIds = new Set(overdue.map(s => s.step_id));

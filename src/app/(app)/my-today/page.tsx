@@ -103,11 +103,12 @@ function MyTodayContent() {
     {data && <div className="min-w-0 space-y-7" aria-live="polite">
       {!total && <p data-empty className="py-12 text-center text-sm text-[var(--muted-foreground)]">{t.empty}</p>}
       <Section name="overdue" count={data.overdue.length}>{data.overdue.map(s => <Row key={s.step_id} rowKey={`step:${s.step_id}`} href={s.href} overdue
-        title={<>{s.business} · {s.customer} · {s.step}{s.follow_up && <Badge>{t.chase}</Badge>}</>}
-        detail={<span className="flex flex-wrap gap-x-3">
+        title={<>{s.business} · {s.customer} · {s.step}{s.escalated && <Badge urgent>{t.escalated}</Badge>}{s.follow_up && <Badge>{t.chase}</Badge>}</>}
+        detail={<span className={`flex flex-wrap gap-x-3 ${s.escalated ? "text-[var(--destructive)]" : ""}`}>
           <span>{t.elapsedWorkdays(s.elapsed_days)}</span>
           <span>{t.expectedDays(s.expected_days)}</span>
           <span data-overdue-days className="font-medium text-[var(--destructive)]">{t.overdueDays(s.elapsed_days - s.expected_days)}</span>
+          {s.escalated && <span data-escalation-notice className="w-full font-medium text-[var(--destructive)]">หัวหน้าเห็นแล้ว / 老板已经看到</span>}
         </span>} />)}</Section>
       <Section name="must_do" count={data.must_do.length}>{data.must_do.map(item => <Row key={item.key} rowKey={item.key} href={item.href}
         title={item.kind === "attendance" || item.kind === "report" ? t[item.kind] : <>{t[item.kind]} · {item.date}</>} />)}</Section>

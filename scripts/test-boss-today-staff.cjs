@@ -51,7 +51,7 @@ const noMoney = value => {
   for(const [key,p] of Object.entries(people)) tokens[key]=await signToken(p,{remember:true});
   global.Date=class extends RealDate { constructor(...args){super(...(args.length?args:[now.getTime()]));} static now(){return now.getTime();} };
   let result=await team(); assert.equal(result.status,200); assert.equal(result.cache,'private, no-store');
-  assert.deepEqual(result.body.staff_today,[{employee_id:people.a.id,name:'甲',overdue:2,must_do:1,followed:1,other_steps:1},{employee_id:people.b.id,name:'乙',overdue:0,must_do:0,followed:0,other_steps:0}]);
+  assert.deepEqual(result.body.staff_today,[{employee_id:people.a.id,name:'甲',escalated:2,overdue:2,must_do:1,followed:1,other_steps:1},{employee_id:people.b.id,name:'乙',escalated:0,overdue:0,must_do:0,followed:0,other_steps:0}]);
   noMoney(result.body.staff_today);
   console.log('PASS 1：甲 2/1/1/1，乙全零，甲在前；离职/停薪/客户/管理员均排除。');
   const viewed=await view('a'), own=await mine('a'), {viewing_employee,...content}=viewed.body;

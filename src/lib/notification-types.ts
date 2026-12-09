@@ -122,7 +122,7 @@ export function payslipNoticeHref(notice: { type: string; related_type: string; 
 // 10-15 加：内部商城新单（原来对上业务线的不提醒）、回传客户站一直失败（只发管理员）。
 // 10-16 加：上一步办完提醒下一步的人「轮到你了」。
 // 10-16 再加：证书快到期（到期前 60、30 天）、步骤超时（超过流程设置里的预计天数）、收入未到账（老板核对为未到账，告诉录入人和负责人）。
-export const CUSTOMER_SITE_ALERT_TITLES = ["客户站新订单", "待分类订单待领取", "客户提交了资料", "客户申请取消", "商城新订单", "客户站同步失败", "轮到你了", "证书快到期", "步骤超时", "收入未到账"] as const;
+export const CUSTOMER_SITE_ALERT_TITLES = ["客户站新订单", "待分类订单待领取", "客户提交了资料", "客户申请取消", "商城新订单", "客户站同步失败", "轮到你了", "证书快到期", "步骤超时", "超时已升级", "收入未到账"] as const;
 
 // 老板监督复用空类型通知，按独立 related_type + 明确标题白名单识别，不改旧类型约束。
 export const SUPERVISION_ALERT_TITLES = ["监督关键逾期", "监督每日汇总"] as const;

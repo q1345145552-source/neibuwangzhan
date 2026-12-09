@@ -1,4 +1,6 @@
 import type Database from "better-sqlite3";
+import { orderStepActivitySql } from "./order-step-activity";
+import { currentStepEscalations } from "./step-escalation";
 import { reportSubmissionRevision } from "./boss-submission-types";
 import { bossPendingSubmissions, type BossPendingItem } from "./boss-submissions";
 import { WORK_REPORT_REQUIRED_FROM } from "./work-report-policy";
@@ -83,12 +85,7 @@ export function currentOrderSteps(db: Database.Database, now = new Date()): Stuc
       COALESCE(s.assignee, (SELECT l.assignee FROM order_steps l WHERE l.order_id=o.id ORDER BY l.step_order DESC LIMIT 1), '') step_assignee,
       COALESCE(o.responsible_person,'') responsible,
       (SELECT COUNT(*) FROM order_steps c WHERE c.order_id=o.id) step_count,
-      julianday(?) - MAX(
-        COALESCE(julianday(o.updated_at),0), COALESCE(julianday(o.created_at),0),
-        COALESCE(julianday(s.started_at),0),
-        COALESCE((SELECT MAX(julianday(x.completed_at)) FROM order_steps x WHERE x.order_id=o.id),0),
-        COALESCE((SELECT MAX(julianday(n.created_at)) FROM step_notes n WHERE n.order_id=o.id),0)
-      ) idle
+      julianday(?) - ${orderStepActivitySql()} idle
     FROM orders o
     LEFT JOIN order_steps s ON s.id = (SELECT id FROM order_steps WHERE order_id=o.id AND status<>'已完成' ORDER BY step_order LIMIT 1)
     LEFT JOIN business_types bt ON bt.id=o.business_type_id
@@ -109,7 +106,7 @@ export function currentOrderSteps(db: Database.Database, now = new Date()): Stuc
   });
 }
 
-export function bossToday(db: Database.Database, viewer: string, today: string) {
+export function bossToday(db: Database.Database, viewer: string, today: string, now = new Date()) {
   const workdays = recentWorkdays(db, today, 6);
   const lastWorkday = workdays[0] ?? addDays(today, -1);
 
@@ -189,6 +186,7 @@ export function bossToday(db: Database.Database, viewer: string, today: string) 
 
   return {
     generated_at: new Date().toISOString(), today, last_workday: lastWorkday,
+    escalations: currentStepEscalations(db, now),
     decisions, stuck_orders: stuckOrders, stuck_issues: stuckIssues, raised_problems: raisedProblems,
     misses, reports_to_clear: reportsToClear, completed_todos: completedTodos,
     my_todos: { total: myTodos.total, stale: myTodos.stale ?? 0 }, team_stale_todos: teamStaleTodos,

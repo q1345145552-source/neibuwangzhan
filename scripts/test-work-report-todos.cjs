@@ -90,6 +90,7 @@ function check(name, fn) {
         if (id === '@/lib/db') return { getDb: () => fakeDb };
         if (id === '@/lib/commissions') return { runCommissionCheck() {} };
         if (id === '@/lib/time') return { bangkokToday: () => '2026-10-19' };
+        if (id === '@/lib/step-escalation') return { currentStepEscalations: () => [] };
         if (id === '@/lib/step-overdue') return { currentStepTimings: () => [] };
         if (id === '@/lib/work-report-policy') return { workReportTodoSchedule };
         if (id === '@/lib/line-push') return { runLineTick: async () => {} }; // LINE 推送有独立测试 test-line.cjs

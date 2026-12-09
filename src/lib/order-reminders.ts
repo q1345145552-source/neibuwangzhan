@@ -2,6 +2,7 @@ import type Database from "better-sqlite3";
 import { getDb } from "@/lib/db";
 import { bangkokToday } from "@/lib/time";
 import { currentStepTimings } from "@/lib/step-overdue";
+import { currentStepEscalations } from "@/lib/step-escalation";
 import { runDailyWorkReportTodos } from "@/lib/work-report-sync";
 import { workReportTodoSchedule } from "@/lib/work-report-policy";
 import { runCommissionCheck } from "@/lib/commissions";
@@ -91,6 +92,20 @@ export function runStepOverdueReminders(db: Database.Database, now = new Date())
   return sent;
 }
 
+export function runStepEscalationReminders(db: Database.Database, now = new Date()): number {
+  let sent = 0;
+  for (const step of currentStepEscalations(db, now)) {
+    sent += db.transaction(() => {
+      const recipients = step.nobody ? admins(db) : step.recipients;
+      if (!recipients.length) return 0;
+      if (!claim(db, "overdue_escalation", `${step.step_id}:${step.round_since}:${step.last_activity}`)) return 0;
+      const body = `订单 ${step.order_id}（${step.customer}）「${step.step}」已超时 ${step.overdue_days} 个工作日，${step.idle_days} 个工作日没动，已经显示给老板。${step.nobody ? "这一步没人接手，要派人。" : ""}`;
+      return notify(db, "超时已升级", body, recipients, step.order_id);
+    })();
+  }
+  return sent;
+}
+
 type ReminderState = { timer?: ReturnType<typeof setInterval>; running?: boolean; ticking?: boolean; lastOrderAt?: number; lastReportDate?: string; lineRunning?: boolean };
 function state(): ReminderState {
   const g = globalThis as typeof globalThis & { __xtOrderReminders?: ReminderState };
@@ -105,6 +120,7 @@ export function runOrderReminders(): void {
     const db = getDb();
     runCertificateExpiryReminders(db);
     runStepOverdueReminders(db);
+    runStepEscalationReminders(db);
   } catch (error) {
     console.error("[reminders] 订单提醒检查失败，下一轮再试:", error);
   } finally {

@@ -43,8 +43,9 @@ export function bossMorningText(d: ReturnType<typeof bossToday>, appUrl: string)
     d.completed_todos.length ? `· 员工办完待你确认：${d.completed_todos.length} 条` : "",
     d.misses.length ? `· ${md(d.last_workday)} 没做到：${d.misses.map(m => `${m.name}（${[m.no_attendance && "没打卡", m.no_report && "没交日报"].filter(Boolean).join("、")}）`).join("，")}` : "",
   ].filter(Boolean);
-  if (!lines.length) return `早上好，「老板今日」今天没有要你处理的事 👍\n${appUrl}/boss-today`;
-  return `早上好，「老板今日」有这些事：\n${lines.join("\n")}\n\n打开处理 👉 ${appUrl}/boss-today`;
+  if (!lines.length && !d.escalations.length) return `早上好，「老板今日」今天没有要你处理的事 👍\n${appUrl}/boss-today`;
+  if (!lines.length) return `⚠️ 超时没人管：${d.escalations.length} 件\n打开处理 👉 ${appUrl}/boss-today`;
+  return `${d.escalations.length ? `⚠️ 超时没人管：${d.escalations.length} 件\n` : ""}早上好，「老板今日」有这些事：\n${lines.join("\n")}\n\n打开处理 👉 ${appUrl}/boss-today`;
 }
 
 export interface MyStep { business: string; customer_name: string; step_name: string; idle_days: number; status: string }
@@ -97,13 +98,13 @@ function onLeave(db: Database.Database, name: string, date: string) {
   return !!db.prepare("SELECT 1 FROM leave_requests WHERE employee_name=? AND status IN ('待审批','已通过') AND start_date<=? AND end_date>=?").get(name, date, date);
 }
 
-export async function runBossMorning(db: Database.Database, cfg: LineConfig, date: string) {
+export async function runBossMorning(db: Database.Database, cfg: LineConfig, date: string, now = new Date()) {
   let sent = 0;
   for (const [name, to] of boundStaff(db)) {
     if (to.role !== "admin") continue;
     const ref = `${date}:${to.id}`;
     if (alreadyDone(db, "line_boss_morning", ref)) continue;
-    const text = bossMorningText(bossToday(db, name, date), cfg.appUrl);
+    const text = bossMorningText(bossToday(db, name, date, now), cfg.appUrl);
     if (text && await sendOnce(db, cfg, to, "line_boss_morning", ref, text)) sent++;
   }
   return sent;
@@ -183,7 +184,7 @@ export async function runLineTick(db: Database.Database, now = Date.now()) {
   const { date, minutes } = bangkokClock(now);
   if (!isWorkday(db, date)) return;
   if (inWindow(minutes, SCHEDULE.morning)) {
-    await runBossMorning(db, cfg, date);
+    await runBossMorning(db, cfg, date, new Date(now));
     await runEmployeeMorning(db, cfg, date);
   }
   if (inWindow(minutes, SCHEDULE.evening)) await runEmployeeEvening(db, cfg, date);

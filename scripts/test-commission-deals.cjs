@@ -200,6 +200,7 @@ async function main() {
     const context = vm.createContext({ exports: {}, require: id => {
       if (id === '@/lib/db') return { getDb: () => ({ prepare: () => ({ all: () => { calls.push('orders'); return []; } }) }) };
       if (id === '@/lib/time') return { bangkokToday: () => '2026-12-01' };
+      if (id === '@/lib/step-escalation') return { currentStepEscalations: () => [] };
       if (id === '@/lib/step-overdue') return { currentStepTimings: () => [] };
       if (id === '@/lib/commissions') return { runCommissionCheck: at => { calls.push(['commission', at]); if (fail) { fail = false; throw Error('fixture commission failure'); } } };
       if (id === '@/lib/work-report-sync') return { runDailyWorkReportTodos: () => calls.push('reports') };

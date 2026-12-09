@@ -34,7 +34,7 @@ async function main() {
     login(auth.tokens.boss,'/boss-today'); wait('[data-staff-today] [data-employee-id]');
     assert.deepEqual(evaluate("Array.from(document.querySelectorAll('[data-staff-today] [data-employee-id]')).map(r=>Number(r.dataset.employeeId))"),[auth.ids.a,auth.ids.b]);
     assert(evaluate(`document.querySelector('[data-employee-id="${auth.ids.b}"]').innerText.includes('没有欠着的事')`));
-    assert.deepEqual(evaluate("Array.from(document.querySelectorAll('main h2')).map(h=>h.textContent)"),['等你拍板','卡住的事','谁欠着什么','员工提的问题','员工办完了你派的事',evaluate("document.querySelector('#boss-today-5').textContent"),'其他日报','待办']);
+    assert.deepEqual(evaluate("Array.from(document.querySelectorAll('main h2')).map(h=>h.textContent)"),['超时没人管','等你拍板','卡住的事','谁欠着什么','员工提的问题','员工办完了你派的事',evaluate("document.querySelector('#boss-today-7').textContent"),'8其他日报','9待办']);
     assert(evaluate(`getComputedStyle(document.querySelector('[data-employee-id="${auth.ids.a}"] [data-staff-count=overdue]')).color!==getComputedStyle(document.querySelector('[data-employee-id="${auth.ids.b}"] [data-staff-count=overdue]')).color`));
     for(const width of [390,1440]) {
       browser('viewport',['--width',String(width),'--height','844',...(width===390?['--mobile']:[])]);
