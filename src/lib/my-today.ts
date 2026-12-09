@@ -16,7 +16,7 @@ type Step = { step_id: number; order_id: string; business: string; customer: str
 export type TodayRequired = { key: string; kind: "attendance" | "report" | "makeup" | "payslip"; date: string; href: string };
 export type TodayFollowed = { key: string; kind: "todo" | "issue"; content: string; content_zh: string; created_by: string; age_days: number; urgent: boolean; href: string };
 
-/** 只读聚合：employee 是计算对象，不是授权参数。调用方必须先决定允许看谁；本轮路由只传登录者。 */
+/** 只读聚合：employee 是计算对象，不是授权参数。调用方必须先决定允许看谁。 */
 export function myToday(db: Database.Database, employee: Employee, now = new Date()) {
   if (employee.role !== "employee" && employee.role !== "admin") throw new Error("仅员工可查看");
   const today = toThaiDate(now.toISOString());

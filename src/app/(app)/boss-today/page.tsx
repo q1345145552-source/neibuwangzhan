@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ExternalLink, RefreshCw } from "lucide-react";
+import { ChevronRight, ExternalLink, RefreshCw } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { Button } from "@/components/ui/button";
 import { TaskMessageButton } from "@/components/task-message-button";
 import { fetchWithAuth } from "@/lib/api";
-import type { BossToday, CompletedTodo, RaisedProblem } from "@/lib/boss-today";
+import type { CompletedTodo, RaisedProblem } from "@/lib/boss-today";
+import type { BossTodayWithStaff as BossToday } from "@/lib/boss-today-staff";
 import { COMPLETED_TODO_DAYS, DONE_NOT_CLOSED_DAYS, STUCK_DAYS, STALE_TODO_DAYS } from "@/lib/boss-today";
 import { toThaiTime } from "@/lib/utils";
 
@@ -208,6 +209,29 @@ export default function BossTodayPage() {
           </ul>
         </>}
       </Section>
+
+      <section data-staff-today aria-labelledby="staff-today-heading" className="min-w-0 rounded-xl border border-[var(--border)] bg-[var(--card)] [overflow-wrap:anywhere]">
+        <header className="border-b border-[var(--border)] p-4">
+          <h2 id="staff-today-heading" className="text-base font-semibold">谁欠着什么</h2>
+          <p className="mt-1 text-xs text-[var(--muted-foreground)]">点员工，查看他的今日。</p>
+        </header>
+        <div className="p-3">
+          {data.staff_today.length ? <ul className="divide-y divide-[var(--border)]">
+            {data.staff_today.map(employee => <li key={employee.employee_id} data-employee-id={employee.employee_id}>
+              <Link href={`/my-today?employee_id=${employee.employee_id}`} prefetch={false} className="flex min-h-14 min-w-0 items-center gap-3 rounded px-2 py-3 text-sm hover:bg-[var(--muted)] focus-visible:outline-2 focus-visible:outline-[var(--primary)] active:bg-[var(--muted)]">
+                <span className="min-w-0 flex-1 space-y-2">
+                  <span className="block font-medium">{employee.name}</span>
+                  <span className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-[var(--muted-foreground)] sm:grid-cols-4">
+                    {([["overdue", "已经超时"], ["must_do", "今天必须做"], ["followed", "老板盯着"], ["other_steps", "手上其他步骤"]] as const).map(([key, label]) => <span key={key}>{label} <b data-staff-count={key} className={`tabular-nums ${key === "overdue" && employee.overdue > 0 ? "text-[var(--destructive)]" : "text-[var(--foreground)]"}`}>{employee[key]}</b> 件</span>)}
+                  </span>
+                  {employee.overdue + employee.must_do + employee.followed + employee.other_steps === 0 && <span data-staff-empty className="block text-xs text-[var(--muted-foreground)]">没有欠着的事</span>}
+                </span>
+                <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-[var(--muted-foreground)]" />
+              </Link>
+            </li>)}
+          </ul> : <Empty text="没有在岗员工" />}
+        </div>
+      </section>
 
       <Section step={3} title="员工提的问题" hint="近 7 天日报里「遇到的问题」写了实际内容、你还没看过的。回一句，员工就知道你在看。" count={data.raised_problems.length}>
         {data.raised_problems.length ? <ul className="space-y-2">

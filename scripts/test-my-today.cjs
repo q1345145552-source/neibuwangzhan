@@ -134,9 +134,11 @@ const report = (name, date) => db.prepare("INSERT INTO work_reports(employee_nam
   assert(read('ann').other_steps.some(s=>s.step_id===shared)); assert(!read('ann').overdue.some(s=>s.step_id===shared));
   pass('12','未设预计天数的旧步骤进入第四块，不判超时');
   order('BOSS-OWN','测试老板'); step('BOSS-OWN','管理员自己的步骤','测试老板',100); todo('派给管理员','测试老板','员工乙');
-  const admin=(await call(tokens.boss,`?employee_id=${people.a.id}`)).body;
+  const admin=(await call(tokens.boss)).body;
   assert.equal(admin.other_steps.length,1); assert.equal(admin.other_steps[0].order_id,'BOSS-OWN'); assert.equal(admin.followed[0].content,'派给管理员'); assert(!JSON.stringify(admin).includes('老板普通待办')); assertNoMoney(admin);
-  pass('13','管理员正常读取且只返回自己的事项，伪造员工参数无效');
+  const {viewing_employee,...viewed}=(await call(tokens.boss,`?employee_id=${people.a.id}`)).body;
+  assert.deepEqual(viewed,read('a')); assert.deepEqual(viewing_employee,{id:people.a.id,name:people.a.name});
+  pass('13','管理员不带参数时读取自己，带员工编号时复用员工聚合并明确标注查看对象');
   // 额外边界：当天和第 60 天证书、耗时排序、并行及阻塞后续、原接口不自动产生通知。
   cert('SHARED',0); cert('SHARED',60); assert.deepEqual(read('ann').certificates.map(c=>c.days_left),[0,10,60]);
   order('OWNER-LATE','Ann',20); const ownerLate=step('OWNER-LATE','等待其他经办人','Bam',1,20);

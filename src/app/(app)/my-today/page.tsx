@@ -1,11 +1,13 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { ChevronRight } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useState, type ReactNode } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { Button } from "@/components/ui/button";
 import type { MyToday } from "@/lib/my-today";
+import type { ViewedMyToday } from "@/lib/boss-today-staff";
 import { myTodayLabels as t } from "@/lib/my-today-labels";
 
 function Badge({ children, urgent = false }: { children: ReactNode; urgent?: boolean }) {
@@ -31,26 +33,33 @@ function Row({ href, rowKey, title, detail, overdue = false }: { href: string; r
 }
 
 export default function MyTodayPage() {
+  return <Suspense fallback={<p role="status">{t.loading}</p>}><MyTodayContent /></Suspense>;
+}
+
+function MyTodayContent() {
   const { user, token } = useAuth();
+  const searchParams = useSearchParams();
+  const employeeId = user?.role === "admin" ? searchParams.get("employee_id") : null;
+  const endpoint = employeeId === null ? "/api/my-today" : `/api/my-today?employee_id=${encodeURIComponent(employeeId)}`;
   const staff = user?.role === "employee" || user?.role === "admin";
   const [revision, setRevision] = useState(0);
-  const [loaded, setLoaded] = useState<{ token: string; revision: number; data?: MyToday; error?: string } | null>(null);
+  const [loaded, setLoaded] = useState<{ token: string; endpoint: string; revision: number; data?: ViewedMyToday; error?: string } | null>(null);
   useEffect(() => {
     if (!staff || !token) return;
     const controller = new AbortController();
     async function load() {
       try {
-        const res = await fetch("/api/my-today", { headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: controller.signal });
-        if (!res.ok) throw new Error(res.status === 403 ? t.denied : t.error);
-        const data: MyToday = await res.json();
-        if (!controller.signal.aborted) setLoaded({ token: token!, revision, data });
+        const res = await fetch(endpoint, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: controller.signal });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || (res.status === 403 ? t.denied : t.error));
+        if (!controller.signal.aborted) setLoaded({ token: token!, endpoint, revision, data });
       } catch (error) {
-        if (!controller.signal.aborted) setLoaded({ token: token!, revision, error: error instanceof Error ? error.message : t.error });
+        if (!controller.signal.aborted) setLoaded({ token: token!, endpoint, revision, error: error instanceof Error ? error.message : t.error });
       }
     }
     void load();
     return () => controller.abort();
-  }, [staff, token, revision]);
+  }, [staff, token, revision, endpoint]);
   useEffect(() => {
     const refresh = () => { if (document.visibilityState === "visible") setRevision(r => r + 1); };
     window.addEventListener("focus", refresh);
@@ -58,12 +67,16 @@ export default function MyTodayPage() {
     return () => { window.removeEventListener("focus", refresh); document.removeEventListener("visibilitychange", refresh); };
   }, []);
   if (!staff) return <p role="alert">{t.denied}</p>;
-  const result = loaded?.token === token && loaded.revision === revision ? loaded : null;
+  const result = loaded?.token === token && loaded.endpoint === endpoint && loaded.revision === revision ? loaded : null;
   const data = result?.data;
   const loading = !result;
   const total = data ? data.overdue.length + data.must_do.length + data.followed.length + data.other_steps.length + data.certificates.length : 0;
   return <div data-my-today className="min-w-0 space-y-7 [overflow-wrap:anywhere]">
     <header className="min-w-0 space-y-3">
+      {employeeId !== null && <div data-viewing-employee className="flex min-w-0 flex-wrap items-center justify-between gap-3 text-sm">
+        <p>{data?.viewing_employee ? `正在看：${data.viewing_employee.name}的今日` : "正在查看员工的今日"}</p>
+        <Button size="sm" variant="outline" className="min-h-11" render={<Link href="/boss-today" />}>返回老板今日</Button>
+      </div>}
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
         <h1 className="min-w-0 font-display text-2xl font-light tracking-tight">{t.title}</h1>
         <Button size="sm" variant="outline" className="min-h-11 shrink-0" disabled={loading} onClick={() => setRevision(r => r + 1)}>{loading ? t.loading : t.refresh}</Button>
@@ -86,7 +99,7 @@ export default function MyTodayPage() {
       </div>}
     </header>
     {loading && <p role="status">{t.loading}</p>}
-    {result?.error && <p role="alert" className="text-sm text-[var(--destructive)]">{t.error}</p>}
+    {result?.error && <p role="alert" className="text-sm text-[var(--destructive)]">{result.error}</p>}
     {data && <div className="min-w-0 space-y-7" aria-live="polite">
       {!total && <p data-empty className="py-12 text-center text-sm text-[var(--muted-foreground)]">{t.empty}</p>}
       <Section name="overdue" count={data.overdue.length}>{data.overdue.map(s => <Row key={s.step_id} rowKey={`step:${s.step_id}`} href={s.href} overdue
