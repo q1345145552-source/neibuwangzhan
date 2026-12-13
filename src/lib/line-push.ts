@@ -1,5 +1,6 @@
 import type Database from "better-sqlite3";
 import { bossToday, currentOrderSteps, splitNames, STUCK_DAYS } from "./boss-today";
+import { recurringTaskPendingCounts } from "./recurring-tasks";
 import { boundStaff, lineConfig, lineReady, pushLine, setLineSetting, type LineConfig } from "./line";
 
 /**
@@ -42,6 +43,7 @@ export function bossMorningText(d: ReturnType<typeof bossToday>, appUrl: string)
     d.raised_problems.length ? `· 员工提的问题：${d.raised_problems.length} 条` : "",
     d.completed_todos.length ? `· 员工办完待你确认：${d.completed_todos.length} 条` : "",
     d.misses.length ? `· ${md(d.last_workday)} 没做到：${d.misses.map(m => `${m.name}（${[m.no_attendance && "没打卡", m.no_report && "没交日报"].filter(Boolean).join("、")}）`).join("，")}` : "",
+    d.recurring_misses?.total ? `· 上一个工作日固定任务没做：${d.recurring_misses.people.length} 人，共 ${d.recurring_misses.total} 条` : "",
   ].filter(Boolean);
   if (!lines.length && !d.escalations.length) return `早上好，「老板今日」今天没有要你处理的事 👍\n${appUrl}/boss-today`;
   if (!lines.length) return `⚠️ 超时没人管：${d.escalations.length} 件\n打开处理 👉 ${appUrl}/boss-today`;
@@ -69,13 +71,14 @@ export function employeeMorningText(name: string, steps: MyStep[], todos: { cont
   return out.join("\n");
 }
 
-export function employeeEveningText(name: string, noReport: boolean, noCheckIn: boolean, appUrl: string): string | null {
-  if (!noReport && !noCheckIn) return null;
+export function employeeEveningText(name: string, noReport: boolean, noCheckIn: boolean, appUrl: string, recurringPending = 0): string | null {
+  if (!noReport && !noCheckIn && !recurringPending) return null;
   const items = [
     noCheckIn ? "· วันนี้ยังไม่ได้ลงเวลาเข้างาน / 今天还没打卡" : "",
     noReport ? "· ยังไม่ได้ส่งรายงานประจำวัน / 还没交今天的日报" : "",
+    recurringPending ? `· ยังมีงานประจำที่ยังไม่เสร็จ ${recurringPending} รายการ / 还有 ${recurringPending} 条固定任务没做` : "",
   ].filter(Boolean);
-  return `${name} ก่อนเลิกงานอย่าลืมนะคะ 🙏\n下班前提醒：\n${items.join("\n")}\n\n👉 ${appUrl}${noReport ? "/work-reports" : "/internal"}`;
+  return `${name} ก่อนเลิกงานอย่าลืมนะคะ 🙏\n下班前提醒：\n${items.join("\n")}\n\n👉 ${appUrl}${noReport ? "/work-reports" : noCheckIn ? "/internal" : "/my-today"}`;
 }
 
 // ── 发送（带去重与重试上限） ──────────────────────────────────────────────
@@ -130,6 +133,7 @@ export async function runEmployeeMorning(db: Database.Database, cfg: LineConfig,
 }
 
 export async function runEmployeeEvening(db: Database.Database, cfg: LineConfig, date: string) {
+  const pending = recurringTaskPendingCounts(db, date);
   let sent = 0;
   for (const [name, to] of boundStaff(db)) {
     if (to.role !== "employee") continue;
@@ -137,7 +141,7 @@ export async function runEmployeeEvening(db: Database.Database, cfg: LineConfig,
     if (alreadyDone(db, "line_staff_evening", ref) || onLeave(db, name, date)) continue;
     const noReport = !db.prepare("SELECT 1 FROM work_reports WHERE employee_name=? AND report_date=? AND status='已提交'").get(name, date);
     const noCheckIn = !db.prepare("SELECT 1 FROM attendance WHERE employee_name=? AND date=? AND COALESCE(check_in,'')<>''").get(name, date);
-    const text = employeeEveningText(name, noReport, noCheckIn, cfg.appUrl);
+    const text = employeeEveningText(name, noReport, noCheckIn, cfg.appUrl, pending.get(to.id) ?? 0);
     if (text && await sendOnce(db, cfg, to, "line_staff_evening", ref, text)) sent++;
   }
   return sent;

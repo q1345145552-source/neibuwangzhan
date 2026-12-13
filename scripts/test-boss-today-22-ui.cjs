@@ -24,7 +24,7 @@ const login=(token,url)=>evaluate(`localStorage.setItem('authToken',${JSON.strin
   assert.equal(evaluate(`document.querySelector('[data-employee-id="${auth.ids.a}"] [data-staff-count=escalated]').textContent`),'1');
   assert.match(evaluate("document.querySelector('[data-staff-today] header').innerText"),/3 人有欠/);
   assert(evaluate(`getComputedStyle(document.querySelector('[data-employee-id="${auth.ids.a}"] [data-staff-count=escalated]')).color===getComputedStyle(document.querySelector('main section h2')).color`));
-  assert.deepEqual(evaluate("Array.from(document.querySelectorAll('main section')).map(s=>Number(s.querySelector('header > span, h2 > span')?.textContent)).filter(Boolean)"),[1,2,3,4,5,6,7,8,9]);
+  assert.deepEqual(evaluate("Array.from(document.querySelectorAll('main section')).map(s=>Number(s.querySelector('header > span, h2 > span')?.textContent)).filter(Boolean)"),[1,2,3,4,5,6,7,8,9,10]);
   for(const width of [390,1440]){browser('viewport',['--width',String(width),'--height','900',...(width===390?['--mobile']:[])]);assert(evaluate('document.documentElement.scrollWidth<=window.innerWidth'));console.log('SCREEN boss '+width+' '+JSON.stringify(browser('screenshot')));}
   evaluate("document.querySelector('a[href=\"/orders/A\"]').click()");browser('wait',['--url','/orders/A']);assert.equal(evaluate('location.pathname'),'/orders/A');
   login(auth.tokens.a,'/my-today');wait('[data-escalation-notice]');
@@ -46,7 +46,7 @@ const login=(token,url)=>evaluate(`localStorage.setItem('authToken',${JSON.strin
   const nobodyStep=db.prepare("SELECT id FROM order_steps WHERE order_id='UI-NOBODY'").get().id;
   const addedNobody=await fetch(origin+`/api/orders/UI-NOBODY/steps/${nobodyStep}/notes`,{method:'POST',headers:{Authorization:'Bearer '+auth.tokens.boss,'Content-Type':'application/json'},body:JSON.stringify({content:'老板已安排接手'})});assert.equal(addedNobody.status,201);
   browser('reload');wait('[data-staff-today]');assert.equal(evaluate("document.querySelector('main section h2').textContent"),'等你拍板');
-  assert.deepEqual(evaluate("Array.from(document.querySelectorAll('main section')).map(s=>Number(s.querySelector('header > span, h2 > span')?.textContent)).filter(Boolean)"),[1,2,3,4,5,6,7,8]);
+  assert.deepEqual(evaluate("Array.from(document.querySelectorAll('main section')).map(s=>Number(s.querySelector('header > span, h2 > span')?.textContent)).filter(Boolean)"),[1,2,3,4,5,6,7,8,9]);
   login(auth.tokens.b,'/boss-today');browser('wait',['--text','这个页面只给老板看。']);assert.equal(evaluate("document.querySelectorAll('main section').length"),0);
   console.log('UI PASS 1/3/4/7/9：红色块置顶、完整字段、按超时长短排序、无人接手、红色员工数字优先、双语提示、真实订单跳转、备注后消失、无升级整块隐藏、员工无权；390/1440 无横滚。');
   console.log('ROUND 22 UI: ALL PASS; '+fixture);

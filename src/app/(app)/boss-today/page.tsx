@@ -9,7 +9,7 @@ import { TaskMessageButton } from "@/components/task-message-button";
 import { fetchWithAuth } from "@/lib/api";
 import type { CompletedTodo, RaisedProblem } from "@/lib/boss-today";
 import type { BossTodayWithStaff as BossToday } from "@/lib/boss-today-staff";
-import { COMPLETED_TODO_DAYS, DONE_NOT_CLOSED_DAYS, STUCK_DAYS, STALE_TODO_DAYS } from "@/lib/boss-today";
+import { COMPLETED_TODO_DAYS, DONE_NOT_CLOSED_DAYS, STUCK_DAYS, STALE_TODO_DAYS } from "@/lib/boss-today-constants";
 import { toThaiTime } from "@/lib/utils";
 
 const SHOW_FIRST = 10;
@@ -251,7 +251,17 @@ export default function BossTodayPage() {
         </div>
       </section>
 
-      <Section step={3 + escalationOffset + 1} title="员工提的问题" hint="近 7 天日报里「遇到的问题」写了实际内容、你还没看过的。回一句，员工就知道你在看。" count={data.raised_problems.length}>
+      <div data-recurring-misses className="min-w-0 [overflow-wrap:anywhere]">
+        <Section step={4 + escalationOffset} title="固定任务没做" hint={`上一个工作日（${md(data.recurring_misses.date)}），只列当天轮到且没做的在岗员工。`} count={data.recurring_misses.total}>
+          {!data.recurring_misses.has_tasks ? <Empty text="还没有设固定任务" /> : data.recurring_misses.people.length ? <ul className="divide-y divide-[var(--border)]">
+            {data.recurring_misses.people.map(person => <li key={person.employee_id} data-recurring-miss-employee={person.employee_id} className="flex min-w-0 flex-wrap gap-x-3 gap-y-1 px-1 py-2 text-sm">
+              <span className="font-medium">{person.name}</span><span className="min-w-0 flex-1">{person.tasks.map(task => task.content).join("、")}</span>
+            </li>)}
+          </ul> : <Empty text="上一个工作日都做了" />}
+        </Section>
+      </div>
+
+      <Section step={5 + escalationOffset} title="员工提的问题" hint="近 7 天日报里「遇到的问题」写了实际内容、你还没看过的。回一句，员工就知道你在看。" count={data.raised_problems.length}>
         {data.raised_problems.length ? <ul className="space-y-2">
           {data.raised_problems.map(p => <li key={p.report_id} className="rounded-lg border border-[var(--border)] p-3">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -269,7 +279,7 @@ export default function BossTodayPage() {
         </ul> : <Empty text="最近没人提问题。" />}
       </Section>
 
-      <Section step={4 + escalationOffset + 1} title="员工办完了你派的事" hint={`近 ${COMPLETED_TODO_DAYS} 天员工标了完成、还没确认的待办。扫一眼，没问题就确认；没做好的点开改回未完成。`} count={data.completed_todos.length}>
+      <Section step={6 + escalationOffset} title="员工办完了你派的事" hint={`近 ${COMPLETED_TODO_DAYS} 天员工标了完成、还没确认的待办。扫一眼，没问题就确认；没做好的点开改回未完成。`} count={data.completed_todos.length}>
         {data.completed_todos.length ? <>
           <ul className="divide-y divide-[var(--border)]">
             {data.completed_todos.map(t => <li key={t.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 py-2">
@@ -286,7 +296,7 @@ export default function BossTodayPage() {
         </> : <Empty text="没有等你确认的。" />}
       </Section>
 
-      <Section step={5 + escalationOffset + 1} title={`${md(data.last_workday)}谁没做到`} hint="只算该上班、没请假的员工。系统已经自动给他们派了补交日报的待办；连续 3 天以上的才需要你找他聊。" count={data.misses.length}>
+      <Section step={7 + escalationOffset} title={`${md(data.last_workday)}谁没做到`} hint="只算该上班、没请假的员工。系统已经自动给他们派了补交日报的待办；连续 3 天以上的才需要你找他聊。" count={data.misses.length}>
         {data.misses.length ? <ul className="divide-y divide-[var(--border)]">
           {data.misses.map(m => <li key={m.name} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 py-2">
             <span className="w-20 text-sm font-medium">{m.name}</span>
@@ -297,10 +307,10 @@ export default function BossTodayPage() {
         </ul> : <Empty text="都做到了。" />}
       </Section>
 
-      <section aria-labelledby={`boss-today-${7 + escalationOffset}`} className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-4">
+      <section aria-labelledby={`boss-today-${8 + escalationOffset}`} className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-4">
         <div className="flex flex-wrap items-center gap-3">
           <div className="min-w-0 flex-1">
-            <h2 id={`boss-today-${7 + escalationOffset}`} className="text-base font-semibold"><span className="mr-3 text-xs font-semibold tabular-nums text-[var(--muted-foreground)]">{7 + escalationOffset}</span>其他日报</h2>
+            <h2 id={`boss-today-${8 + escalationOffset}`} className="text-base font-semibold"><span className="mr-3 text-xs font-semibold tabular-nums text-[var(--muted-foreground)]">{8 + escalationOffset}</span>其他日报</h2>
             <p className="text-sm text-[var(--muted-foreground)]">
               {normalReports.length ? <>还有 {normalReports.length} 份没写问题的日报没看{oldCount ? `（其中 ${oldCount} 份是一周以前的）` : ""}。想看可以展开扫一眼，不看也可以直接清掉。</> : "日报都看过了。"}
             </p>
@@ -321,8 +331,8 @@ export default function BossTodayPage() {
         </ul>}
       </section>
 
-      <section aria-labelledby={`boss-today-${8 + escalationOffset}`} className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-4">
-        <h2 id={`boss-today-${8 + escalationOffset}`} className="text-base font-semibold"><span className="mr-3 text-xs font-semibold tabular-nums text-[var(--muted-foreground)]">{8 + escalationOffset}</span>待办</h2>
+      <section aria-labelledby={`boss-today-${9 + escalationOffset}`} className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-4">
+        <h2 id={`boss-today-${9 + escalationOffset}`} className="text-base font-semibold"><span className="mr-3 text-xs font-semibold tabular-nums text-[var(--muted-foreground)]">{9 + escalationOffset}</span>待办</h2>
         <ul className="mt-2 space-y-1 text-sm">
           <li>你自己还有 <b className="tabular-nums">{data.my_todos.total}</b> 条没完成{data.my_todos.stale ? <>，其中 <b className="tabular-nums">{data.my_todos.stale}</b> 条超过 {STALE_TODO_DAYS} 天——已经不做的，删掉或标完成，清单才有用</> : ""}。 <Link href="/todos" className="text-[var(--primary)] hover:underline">去整理</Link></li>
           {data.team_stale_todos.length > 0 && <li>员工拖了一周以上的：{data.team_stale_todos.map(t => `${t.name} ${t.count} 条`).join("、")}。周会上过一遍就行。</li>}

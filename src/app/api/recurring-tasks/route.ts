@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { verifyAuth } from "@/lib/auth";
 import { getDb, logOperation } from "@/lib/db";
 import { isActiveTodayEmployee, type TodayEmployee } from "@/lib/boss-today-staff";
-import { nextRecurringDate, readRecurringTasks, type RecurringSchedule } from "@/lib/recurring-tasks";
+import { nextRecurringDate, readRecurringTasks, recurringTaskReports, type RecurringSchedule } from "@/lib/recurring-tasks";
 import { bangkokToday, utcNowStr } from "@/lib/time";
 
 class InvalidTask extends Error {}
@@ -33,7 +33,11 @@ export async function GET(req: NextRequest) {
   if (auth.role !== "admin") return bad("没有权限，只有管理员可以使用固定任务", 403);
   const db = getDb();
   const employees = (db.prepare("SELECT id,name,role,status FROM employees ORDER BY id").all() as TodayEmployee[]).filter(isActiveTodayEmployee);
-  return NextResponse.json({ tasks: readRecurringTasks(db), employees: employees.map(({ id, name }) => ({ id, name })) }, { headers: { "Cache-Control": "no-store" } });
+  const result = db.transaction(() => {
+    const reports = new Map(recurringTaskReports(db).map(report => [report.task_id, report]));
+    return { tasks: readRecurringTasks(db).map(task => ({ ...task, report: reports.get(task.id)! })), employees: employees.map(({ id, name }) => ({ id, name })) };
+  })();
+  return NextResponse.json(result, { headers: { "Cache-Control": "no-store" } });
 }
 
 async function mutate(req: NextRequest, create: boolean) {

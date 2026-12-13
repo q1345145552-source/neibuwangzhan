@@ -39,7 +39,7 @@ function captureFullPage(destination,width) {
 (async()=>{
   const setup=spawnSync(process.execPath,['scripts/test-my-today.cjs'],{encoding:'utf8',timeout:60000});assert.equal(setup.status,0,setup.stdout+setup.stderr);
   const fixture=setup.stdout.match(/MY TODAY: \d+ groups passed; (\S+)/)[1],auth=JSON.parse(fs.readFileSync(path.join(fixture,'ui-auth.json'))),db=require('better-sqlite3')(path.join(fixture,'fixture.db'));
-  const fixtureNow=Date.now(),stamp=days=>new Date(fixtureNow-days*86400000).toISOString();
+  const fixtureNow=Date.parse(auth.today+'T05:00:00Z'),stamp=days=>new Date(fixtureNow-days*86400000).toISOString();
   const businessNames=['验收业务甲','验收业务乙','验收业务丙'];
   const business=businessNames.map(name=>Number(db.prepare('INSERT INTO business_types(name) VALUES (?)').run(name).lastInsertRowid));
   db.prepare("UPDATE orders SET business_type_id=? WHERE id IN ('A-IDLE','A-FRESH')").run(business[0]);

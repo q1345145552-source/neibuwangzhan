@@ -3,6 +3,7 @@ import { orderStepActivitySql } from "./order-step-activity";
 import { currentStepEscalations } from "./step-escalation";
 import { reportSubmissionRevision } from "./boss-submission-types";
 import { bossPendingSubmissions, type BossPendingItem } from "./boss-submissions";
+import { recurringTaskMisses } from "./recurring-tasks";
 import { WORK_REPORT_REQUIRED_FROM } from "./work-report-policy";
 
 /**
@@ -11,13 +12,9 @@ import { WORK_REPORT_REQUIRED_FROM } from "./work-report-policy";
  * 正常日报只给一个“全部标为已看”的批量入口。
  */
 
-export const STUCK_DAYS = 7;          // 当前步骤超过这么多天没动静算卡住
-export const ISSUE_STUCK_DAYS = 3;    // 工单超过这么多天还没解决算卡住
-export const STALE_TODO_DAYS = 14;    // 待办超过这么多天算拖了很久
+import { STUCK_DAYS, ISSUE_STUCK_DAYS, STALE_TODO_DAYS, DONE_NOT_CLOSED_DAYS, COMPLETED_TODO_DAYS } from "./boss-today-constants";
+export { STUCK_DAYS, ISSUE_STUCK_DAYS, STALE_TODO_DAYS, DONE_NOT_CLOSED_DAYS, COMPLETED_TODO_DAYS } from "./boss-today-constants";
 const ACTIVE = "('在职','试用期','待离职')";
-
-export const DONE_NOT_CLOSED_DAYS = 3; // 步骤全部办完、订单还没结单超过这么多天
-export const COMPLETED_TODO_DAYS = 7;  // 员工完成你派的待办，最近这么多天内的拿出来给你确认
 
 /**
  * “遇到的问题”里写的是不是“没有问题”。按线上实际写法整理（2026-11）：
@@ -186,6 +183,7 @@ export function bossToday(db: Database.Database, viewer: string, today: string, 
 
   return {
     generated_at: new Date().toISOString(), today, last_workday: lastWorkday,
+    recurring_misses: recurringTaskMisses(db, lastWorkday, today),
     escalations: currentStepEscalations(db, now),
     decisions, stuck_orders: stuckOrders, stuck_issues: stuckIssues, raised_problems: raisedProblems,
     misses, reports_to_clear: reportsToClear, completed_todos: completedTodos,
