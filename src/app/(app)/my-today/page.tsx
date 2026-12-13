@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { CalendarCheck, ChevronRight, CircleCheck, ClipboardList, Clock, Eye, FileClock, FileText, ScrollText, TriangleAlert, Wallet, type LucideIcon } from "lucide-react";
-import { Suspense, useEffect, useState, type ReactNode } from "react";
+import { CalendarCheck, ChevronRight, CircleCheck, ClipboardList, Clock, Eye, FileClock, FileText, Repeat, ScrollText, TriangleAlert, Wallet, type LucideIcon } from "lucide-react";
+import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { Button } from "@/components/ui/button";
 import type { MyToday } from "@/lib/my-today";
 import type { ViewedMyToday } from "@/lib/boss-today-staff";
 import { myTodayLabels as t } from "@/lib/my-today-labels";
+import { toThaiTimeOnly } from "@/lib/time";
 
 const sectionNames = ["overdue", "must_do", "followed", "other_steps", "certificates"] as const;
 type SectionName = typeof sectionNames[number];
@@ -32,8 +33,8 @@ const readableColor = (color: string) => `color-mix(in oklch, ${color} 75%, var(
 function Badge({ children, urgent = false }: { children: ReactNode; urgent?: boolean }) {
   return <span className={`ml-2 inline-block rounded px-1.5 py-0.5 align-middle text-xs font-medium ${urgent ? "bg-[var(--destructive)] text-[var(--destructive-foreground)]" : "bg-[var(--warning)] text-[var(--destructive-foreground)]"}`}>{children}</span>;
 }
-function Section({ name, count, children }: { name: SectionName; count: number; children: ReactNode }) {
-  if (!count) return null;
+function Section({ name, count, children, keepVisible = false }: { name: SectionName; count: number; children: ReactNode; keepVisible?: boolean }) {
+  if (!count && !keepVisible) return null;
   const { color, icon: Icon } = categories[name];
   return <section id={`section-${name}`} data-section={name} aria-labelledby={`heading-${name}`} className="min-w-0 scroll-mt-6 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] text-[var(--card-foreground)]">
     <header data-section-header className="flex items-center gap-3 border-b border-[var(--border)] px-4 py-4 sm:px-5" style={{ backgroundColor: `color-mix(in oklch, ${color} 9%, var(--card))` }}>
@@ -62,6 +63,28 @@ function Row({ href, rowKey, title, detail, overdue = false, icon: Icon, action 
       </span>
       {action ? <span data-row-action className="col-start-2 inline-flex min-h-11 w-max shrink-0 items-center justify-self-start whitespace-nowrap rounded-lg border px-3 text-xs font-medium leading-5 [overflow-wrap:normal] sm:col-start-3 sm:row-start-1 sm:min-h-9 sm:justify-self-end" style={{ color: readableColor(categories.must_do.color), borderColor: `color-mix(in oklch, ${categories.must_do.color} 30%, var(--border))`, backgroundColor: `color-mix(in oklch, ${categories.must_do.color} 9%, var(--card))` }}>{action}</span> : <ChevronRight data-row-arrow aria-hidden="true" className="size-4 shrink-0 text-[var(--muted-foreground)]" />}
     </Link>
+  </li>;
+}
+
+function RecurringTitle({ task }: { task: { content: string; thai_content: string } }) {
+  return <>{task.thai_content && <><span lang="th">{task.thai_content}</span> / </>}<span>{task.content}</span></>;
+}
+
+function RecurringRow({ task, pending, processing, onDone }: {
+  task: Extract<MyToday["must_do"][number], { kind: "recurring" }>;
+  pending: boolean; processing: boolean; onDone?: () => void;
+}) {
+  return <li data-item={task.key} className="min-w-0">
+    <div className="grid min-h-14 min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 rounded px-2 py-3 text-sm sm:grid-cols-[auto_minmax(0,1fr)_auto]">
+      <span data-required-icon className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-[var(--muted)]" style={{ color: readableColor(categories.must_do.color) }}><Repeat aria-hidden="true" className="size-4" /></span>
+      <span className="min-w-0">
+        <span data-recurring-title className="block font-medium leading-6"><RecurringTitle task={task} /></span>
+        <span data-detail className="block text-xs leading-5 text-[var(--muted-foreground)]">{task.frequency === "workday" ? t.recurringWorkday : task.frequency === "weekly" ? t.recurringWeekly(task.weekdays) : t.recurringMonthly(task.month_day)}</span>
+      </span>
+      {onDone && <Button data-recurring-done={task.task_id} data-row-action type="button" size="sm" variant="outline" disabled={pending} aria-busy={processing} onClick={onDone}
+        className="col-start-2 min-h-11 w-max justify-self-start text-xs sm:col-start-3 sm:row-start-1 sm:min-h-9 sm:justify-self-end"
+        style={{ color: readableColor(categories.must_do.color), borderColor: `color-mix(in oklch, ${categories.must_do.color} 30%, var(--border))`, backgroundColor: `color-mix(in oklch, ${categories.must_do.color} 9%, var(--card))` }}>{processing ? t.recurringProcessing : t.recurringDone}</Button>}
+    </div>
   </li>;
 }
 
@@ -116,6 +139,9 @@ function MyTodayContent() {
   const staff = user?.role === "employee" || user?.role === "admin";
   const [revision, setRevision] = useState(0);
   const [loaded, setLoaded] = useState<{ token: string; endpoint: string; revision: number; data?: ViewedMyToday; error?: string } | null>(null);
+  const busy = useRef(false);
+  const [pendingTask, setPendingTask] = useState<number | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   useEffect(() => {
     if (!staff || !token) return;
     const controller = new AbortController();
@@ -133,7 +159,7 @@ function MyTodayContent() {
     return () => controller.abort();
   }, [staff, token, revision, endpoint]);
   useEffect(() => {
-    const refresh = () => { if (document.visibilityState === "visible") setRevision(r => r + 1); };
+    const refresh = () => { if (document.visibilityState === "visible" && !busy.current) setRevision(r => r + 1); };
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", refresh);
     return () => { window.removeEventListener("focus", refresh); document.removeEventListener("visibilitychange", refresh); };
@@ -143,6 +169,25 @@ function MyTodayContent() {
   const data = result?.data;
   const loading = !result;
   const total = data ? data.overdue.length + data.must_do.length + data.followed.length + data.other_steps.length + data.certificates.length : 0;
+  const hasCompletedRecurring = !!data?.recurring_done.length;
+  const canComplete = user?.role === "employee" && !searchParams.has("employee_id");
+  async function changeRecurring(taskId: number, done: boolean) {
+    if (!canComplete || !token || busy.current) return;
+    busy.current = true;
+    setPendingTask(taskId);
+    setActionError(null);
+    try {
+      const res = await fetch("/api/recurring-tasks/done", { method: done ? "POST" : "DELETE", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ task_id: taskId }) });
+      const updated = await res.json();
+      if (!res.ok) throw new Error(updated.error || t.recurringError);
+      setLoaded(current => current?.token === token && current.endpoint === endpoint && current.revision === revision ? { ...current, data: updated } : current);
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : t.recurringError);
+    } finally {
+      busy.current = false;
+      setPendingTask(null);
+    }
+  }
   return <div data-my-today className="min-w-0 space-y-7 [contain:inline-size] [overflow-wrap:anywhere]">
     <header className="min-w-0 space-y-3">
       {employeeId !== null && <div data-viewing-employee className="flex min-w-0 flex-wrap items-center justify-between gap-3 text-sm">
@@ -151,11 +196,11 @@ function MyTodayContent() {
       </div>}
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
         <h1 className="min-w-0 font-display text-2xl font-light tracking-tight">{t.title}</h1>
-        <Button size="sm" variant="outline" className="min-h-11 shrink-0" disabled={loading} onClick={() => setRevision(r => r + 1)}>{loading ? t.loading : t.refresh}</Button>
+        <Button size="sm" variant="outline" className="min-h-11 shrink-0" disabled={loading || pendingTask !== null} onClick={() => setRevision(r => r + 1)}>{loading ? t.loading : t.refresh}</Button>
       </div>
       {data && <div className="space-y-2 text-sm text-[var(--muted-foreground)]">
         <p><time dateTime={data.today} className="tabular-nums">{data.today}</time> · {t.bangkok}</p>
-        {total > 0 && <nav data-summary aria-label={t.title} className="flex min-w-0 gap-3 overflow-x-auto pb-2 pt-2">
+        {(total > 0 || hasCompletedRecurring) && <nav data-summary aria-label={t.title} className="flex min-w-0 gap-3 overflow-x-auto pb-2 pt-2">
           {sectionNames.map(name => {
             const [thai, chinese] = t[name].split(" / ");
             const count = name === "other_steps" || name === "certificates" ? data[name].length : data.summary[name];
@@ -174,8 +219,9 @@ function MyTodayContent() {
     </header>
     {loading && <p role="status">{t.loading}</p>}
     {result?.error && <p role="alert" className="text-sm" style={{ color: readableColor(categories.overdue.color) }}>{result.error}</p>}
+    {actionError && <p role="alert" className="text-sm text-[var(--destructive)]">{actionError}</p>}
     {data && <div className="min-w-0 space-y-7" aria-live="polite">
-      {!total && <div data-empty-card className="min-w-0 rounded-xl border border-[var(--border)] bg-[var(--card)] text-[var(--card-foreground)]">
+      {!total && !hasCompletedRecurring && <div data-empty-card className="min-w-0 rounded-xl border border-[var(--border)] bg-[var(--card)] text-[var(--card-foreground)]">
         <div className="flex justify-center border-b border-[var(--border)] py-4" style={{ backgroundColor: "color-mix(in oklch, var(--success) 9%, var(--card))" }}>
           <span className="flex size-10 items-center justify-center rounded-full text-[var(--success)]" style={{ backgroundColor: "color-mix(in oklch, var(--success) 15%, var(--card))" }}><CircleCheck aria-hidden="true" className="size-5" /></span>
         </div>
@@ -189,8 +235,18 @@ function MyTodayContent() {
           <span data-overdue-days className="font-medium" style={{ color: readableColor(categories.overdue.color) }}>{t.overdueDays(s.elapsed_days - s.expected_days)}</span>
           {s.escalated && <span data-escalation-notice className="w-full font-medium" style={{ color: readableColor(categories.overdue.color) }}>หัวหน้าเห็นแล้ว / 老板已经看到</span>}
         </span>} />)}</RowList></Section>
-      <Section name="must_do" count={data.must_do.length}><RowList>{data.must_do.map(item => <Row key={item.key} rowKey={item.key} href={item.href} icon={requiredKinds[item.kind].icon} action={requiredKinds[item.kind].action}
-        title={item.kind === "attendance" || item.kind === "report" ? t[item.kind] : <>{t[item.kind]} · {item.date}</>} />)}</RowList></Section>
+      <Section name="must_do" count={data.must_do.length} keepVisible={hasCompletedRecurring}><RowList>{data.must_do.map(item => item.kind === "recurring" ?
+        <RecurringRow key={item.key} task={item} pending={pendingTask !== null} processing={pendingTask === item.task_id} onDone={canComplete ? () => void changeRecurring(item.task_id, true) : undefined} /> :
+        <Row key={item.key} rowKey={item.key} href={item.href} icon={requiredKinds[item.kind].icon} action={requiredKinds[item.kind].action}
+          title={item.kind === "attendance" || item.kind === "report" ? t[item.kind] : <>{t[item.kind]} · {item.date}</>} />)}</RowList>
+        {hasCompletedRecurring && <div data-recurring-completed className="flex min-w-0 flex-wrap items-center gap-x-3 border-t border-[var(--border)] px-2 py-2 text-xs leading-5 text-[var(--muted-foreground)]">
+          <span>{t.recurringCompleted}：</span>
+          {data.recurring_done.map(task => <span key={task.task_id} data-completed-task={task.task_id} className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-x-2">
+            <span className="min-w-0"><RecurringTitle task={task} /> · <time dateTime={task.completed_at} className="tabular-nums">{toThaiTimeOnly(task.completed_at)}</time></span>
+            {canComplete && <Button data-recurring-undo={task.task_id} size="sm" variant="ghost" className="min-h-11 text-xs text-[var(--muted-foreground)]" disabled={pendingTask !== null} aria-busy={pendingTask === task.task_id} onClick={() => void changeRecurring(task.task_id, false)}>{pendingTask === task.task_id ? t.recurringProcessing : t.recurringUndo}</Button>}
+          </span>)}
+        </div>}
+      </Section>
       <Section name="followed" count={data.followed.length}><FollowedItems items={data.followed} /></Section>
       <Section name="other_steps" count={data.other_steps.length}><OtherSteps key={`${token}:${endpoint}`} items={data.other_steps} /></Section>
       <Section name="certificates" count={data.certificates.length}><RowList>{data.certificates.map(c => <Row key={c.id} rowKey={`certificate:${c.id}`} href={c.href}

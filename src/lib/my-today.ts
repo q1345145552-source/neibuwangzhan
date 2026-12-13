@@ -11,10 +11,13 @@ import { currentStepEscalations } from "./step-escalation";
 import { parseDbTime } from "./handling-report";
 import { toThaiDate } from "./time";
 import { pendingWorkReportDates } from "./work-report-sync";
+import { recurringTasksDue, type RecurringSchedule } from "./recurring-tasks";
+import { recurringTaskCompletions } from "./recurring-task-completions";
 
 type Employee = Pick<TokenPayload, "id" | "name" | "role">;
 type Step = { step_id: number; order_id: string; business: string; customer: string; step: string; href: string };
-export type TodayRequired = { key: string; kind: "attendance" | "report" | "makeup" | "payslip"; date: string; href: string };
+export type TodayRecurring = RecurringSchedule & { key: string; kind: "recurring"; date: string; task_id: number; content: string; thai_content: string };
+export type TodayRequired = { key: string; kind: "attendance" | "report" | "makeup" | "payslip"; date: string; href: string } | TodayRecurring;
 export type TodayFollowed = { key: string; kind: "todo" | "issue"; content: string; content_zh: string; created_by: string; age_days: number; urgent: boolean; href: string };
 
 /** 只读聚合：employee 是计算对象，不是授权参数。调用方必须先决定允许看谁。 */
@@ -56,6 +59,13 @@ export function myToday(db: Database.Database, employee: Employee, now = new Dat
     if (!db.prepare("SELECT 1 FROM work_reports WHERE employee_name=? AND report_date=? AND status='已提交'").get(employee.name, today))
       must_do.push({ key: "report", kind: "report", date: today, href: "/work-reports" });
   }
+  const recurring_done = recurringTaskCompletions(db, employee.id, today);
+  const completedTaskIds = new Set(recurring_done.map(task => task.task_id));
+  for (const task of recurringTasksDue(db, employee, today)) {
+    if (!completedTaskIds.has(task.id)) must_do.push({ key: `recurring:${task.id}`, kind: "recurring", date: today,
+      task_id: task.id, content: task.content, thai_content: task.thai_content,
+      frequency: task.frequency, weekdays: task.weekdays, month_day: task.month_day });
+  }
   for (const date of pendingWorkReportDates(db, employee.name, today))
     must_do.push({ key: `makeup:${date}`, kind: "makeup", date, href: "/work-reports" });
   const payslips = db.prepare("SELECT id, month FROM payslips WHERE employee_id=? AND status='待确认' ORDER BY month").all(employee.id) as { id: number; month: string }[];
@@ -93,6 +103,6 @@ export function myToday(db: Database.Database, employee: Employee, now = new Dat
       id: c.id, order_id: c.order_id, customer: c.customer_name, number: c.certificate_number, expiry_date: c.expiry_date,
       days_left: c.days_left, href: `/orders/${encodeURIComponent(c.order_id)}`,
     }));
-  return { today, summary: { overdue: overdue.length, must_do: must_do.length, followed: followed.length }, overdue, must_do, followed, other_steps, certificates };
+  return { today, summary: { overdue: overdue.length, must_do: must_do.length, followed: followed.length }, overdue, must_do, recurring_done, followed, other_steps, certificates };
 }
 export type MyToday = ReturnType<typeof myToday>;

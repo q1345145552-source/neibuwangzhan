@@ -10,6 +10,7 @@ import { ensureAgentSchema } from "./agent-schema";
 import { ensureCommissionPayslipSchema } from "./commission-payslip-schema";
 import { ensureCommissionSettingsSchema } from "./commission-settings-schema";
 import { ensureRecurringTasksSchema } from "./recurring-tasks-schema";
+import { ensureRecurringTaskCompletionsSchema } from "./recurring-task-completions-schema";
 import { ensureCommissionSchema } from "./commission-schema";
 import { ensureCommissionAdjustmentSchema } from "./commission-adjustment-schema";
 import { ensureCommissionOverviewSchema } from "./commission-overview-schema";
@@ -51,6 +52,7 @@ export function getDb(): Database.Database {
       ensureAgentSchema(database);
       ensureCommissionSettingsSchema(database);
       ensureRecurringTasksSchema(database);
+      ensureRecurringTaskCompletionsSchema(database);
       ensureCommissionSchema(database);
       ensureCommissionAdjustmentSchema(database);
       ensureCommissionOverviewSchema(database);
