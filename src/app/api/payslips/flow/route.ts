@@ -3,6 +3,7 @@ import { getDb, sendNotification, logOperation } from "@/lib/db";
 import { verifyAuth, isStaff } from "@/lib/auth";
 import { AUTO_COMMISSION_MONTH, lockPayslipCommissions, releasePayslipCommissions, refreshCommissionPayslips } from "@/lib/commission-payslips";
 import { readJson } from "@/lib/req";
+import { PAYSLIP_LOCKED_STATUS_MESSAGE, canChangePayslipStatus } from "@/lib/payslip-lock";
 import { PAYSLIP_REJECTED_TITLE, PAYSLIP_PAID_TITLE } from "@/lib/notification-types";
 
 const FIELDS = "id, employee_id, employee_name, month, base_salary, diligence_bonus, skill_allowance, bonus, commission, overtime, social_security, late_deduction, personal_leave_deduction, sick_leave_deduction, withholding_tax, status, reject_reason, summary";
@@ -20,6 +21,10 @@ export async function POST(req: NextRequest) {
   const action = String(body?.action || "").trim();
   const reason = String(body?.reason || "").trim();
   if (!Number.isInteger(id) || id <= 0) return NextResponse.json({ error: "缺少工资单" }, { status: 400 });
+
+  // 第37轮：11 月及以前的工资条已锁住，发送/确认/打回/发放一律不能改状态（老板解锁中也只能改数字）。
+  const lockRef = db.prepare("SELECT month FROM payslips WHERE id = ?").get(id) as { month: string } | undefined;
+  if (lockRef && !canChangePayslipStatus(lockRef)) return NextResponse.json({ error: PAYSLIP_LOCKED_STATUS_MESSAGE, locked: true }, { status: 423 });
 
   // pay 沿用管理员手动确认已实际付款的入口，不对接或执行转账。
   if (action === "pay") {

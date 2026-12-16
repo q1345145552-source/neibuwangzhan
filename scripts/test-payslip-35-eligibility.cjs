@@ -28,13 +28,14 @@ function createHarness(routeSource) {
   const db = { prepare: (sql) => native.prepare(sql), exec: (sql) => native.exec(sql), transaction(fn) { const run = () => { native.exec('BEGIN IMMEDIATE'); try { const v = fn(); native.exec('COMMIT'); return v; } catch (e) { native.exec('ROLLBACK'); throw e; } }; run.immediate = run; return run; } };
   load('src/lib/leave-pay-schema.ts').ensureLeavePaySchema(db);
   const commission = { AUTO_COMMISSION_MONTH: '2026-12', refreshCommissionPayslips() {} };
-  const payroll = load('src/lib/payslips.ts', { './workday': load('src/lib/workday.ts'), './commission-payslips': commission });
+  const payroll = load('src/lib/payslips.ts', { './payslip-lock': require('./lib/payslip-lock-off.cjs').loadPayslipLockOff(), './workday': load('src/lib/workday.ts'), './commission-payslips': commission });
   const deps = {
     'next/server': { NextResponse: { json: (body, init) => Response.json(body, init) } },
     '@/lib/db': { getDb: () => db, logOperation: (a, action, t, id, detail = '') => native.prepare('INSERT INTO audit_logs(actor,action,target_type,target_id,detail) VALUES (?,?,?,?,?)').run(a, action, t, id, detail) },
     '@/lib/auth': { verifyAuth: async () => actor, isStaff: (a) => ['admin', 'employee'].includes(a.role) },
     '@/lib/req': { readJson: (r) => r.json() },
     '@/lib/commission-payslips': commission,
+    '@/lib/payslip-lock': require('./lib/payslip-lock-off.cjs').loadPayslipLockOff(),
     '@/lib/payslips': payroll,
     '@/lib/time': { bangkokMonthKey: () => '2027-01' },
   };

@@ -45,7 +45,9 @@ function createHarness(version) {
   loadSource(current('src/lib/leave-pay-schema.ts'), {}).ensureLeavePaySchema(db);
   const commission = { AUTO_COMMISSION_MONTH: '2026-12', refreshCommissionPayslips() {} };
   const workday = loadSource(current('src/lib/workday.ts'), {});
-  const payroll = loadSource(src('src/lib/payslips.ts'), { './workday': workday, './commission-payslips': commission });
+  // 第37轮起 ≤2026-11 锁死；这里测的是折算/旧月份算法本身，用不锁月份的锁模块（锁由 test-payslip-37-lock 覆盖）
+  const lock = require('./lib/payslip-lock-off.cjs').loadPayslipLockOff();
+  const payroll = loadSource(src('src/lib/payslips.ts'), { './workday': workday, './commission-payslips': commission, './payslip-lock': lock });
   const breakdown = loadSource(src('src/lib/payslip-breakdown.ts'), {});
   const deps = {
     'next/server': { NextResponse: Object.assign(function (body, init) { return new Response(body, init); }, { json: (body, init) => Response.json(body, init) }) },
@@ -54,6 +56,7 @@ function createHarness(version) {
     '@/lib/req': { readJson: (r) => r.json() },
     '@/lib/commission-payslips': commission,
     '@/lib/payslips': payroll,
+    '@/lib/payslip-lock': lock,
     '@/lib/payslip-breakdown': breakdown,
     '@/lib/time': { bangkokMonthKey: () => '2027-01' },
     xlsx: XLSX,

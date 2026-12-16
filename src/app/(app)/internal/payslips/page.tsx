@@ -7,8 +7,8 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { fetchWithAuth } from "@/lib/api";
 import { useAuth } from "@/components/auth-provider";
-import { cn, fileUrl } from "@/lib/utils";
-import { ArrowLeft, Wallet, Calendar, ChevronLeft, ChevronRight, Download, X } from "lucide-react";
+import { cn, fileUrl, toThaiTime } from "@/lib/utils";
+import { ArrowLeft, Wallet, Calendar, ChevronLeft, ChevronRight, Download, X, Lock, LockOpen } from "lucide-react";
 
 interface Payslip {
   id: number;
@@ -32,6 +32,31 @@ interface Payslip {
   status: string;
   reject_reason: string;
   summary: string;
+  lock_state?: LockState;
+}
+
+// 第37轮：11 月及以前的工资条锁住；lock_state 由管理员列表接口带回，没带时按月份推断
+type LockState = "open" | "locked" | "unlocked";
+interface LockLog {
+  id: number; action: "解锁" | "修改" | "锁上"; actor_name: string; reason: string;
+  field_label: string; old_value: number | null; new_value: number | null; created_at: string;
+}
+const LOCK_BEFORE_MONTH = "2026-12";
+function lockStateOf(p: Pick<Payslip, "month" | "lock_state">): LockState {
+  if (p.lock_state) return p.lock_state; // 以接口为准
+  return p.month < LOCK_BEFORE_MONTH ? "locked" : "open"; // 详情链接接口没带时按月份推断，打开详情后会拉真实状态
+}
+function LockBadge({ state }: { state: LockState }) {
+  if (state === "open") return null;
+  return state === "locked" ? (
+    <span data-lock-badge="locked" title="11 月及以前的工资已经发过，锁住了" className="ml-1.5 inline-flex items-center gap-0.5 rounded-full bg-[var(--muted)] px-1.5 py-0.5 align-middle text-[0.65rem] font-medium text-[var(--muted-foreground)]">
+      <Lock className="size-3" />已锁
+    </span>
+  ) : (
+    <span data-lock-badge="unlocked" title="老板已解锁这一张，改完记得锁上" className="ml-1.5 inline-flex items-center gap-0.5 rounded-full border border-[var(--warning)] bg-[var(--warning)]/15 px-1.5 py-0.5 align-middle text-[0.65rem] font-medium text-[var(--foreground)]">
+      <LockOpen className="size-3" />解锁中
+    </span>
+  );
 }
 
 interface LateDetail { date: string; minutes: number; }
@@ -79,6 +104,15 @@ export default function PayslipsPage() {
   const [err, setErr] = useState("");
   const [genMsg, setGenMsg] = useState("");
   const [detail, setDetail] = useState<Payslip | null>(null);
+  // 解锁/锁上：当前详情里那张的记录、原因输入框
+  // 都按工资单 id 记，换一张详情自然就是空的
+  const [lockLogsFor, setLockLogsFor] = useState<{ id: number; logs: LockLog[] } | null>(null);
+  const [lockReasonFor, setLockReasonFor] = useState<{ id: number; text: string } | null>(null);
+  const [lockErrFor, setLockErrFor] = useState<{ id: number; msg: string } | null>(null);
+  const [lockBusy, setLockBusy] = useState(false);
+  const lockLogs = detail && lockLogsFor?.id === detail.id ? lockLogsFor.logs : [];
+  const lockReason = detail && lockReasonFor?.id === detail.id ? lockReasonFor.text : "";
+  const lockErr = detail && lockErrFor?.id === detail.id ? lockErrFor.msg : "";
 
   // ── 考勤汇总 ──
   const [summaries, setSummaries] = useState<AttendanceSummary[]>([]);
@@ -102,6 +136,23 @@ export default function PayslipsPage() {
     update(); viewport.addEventListener("resize", update); viewport.addEventListener("scroll", update);
     return () => { viewport.removeEventListener("resize", update); viewport.removeEventListener("scroll", update); };
   }, [detail]);
+
+  // 打开 11 月及以前工资条的详情时，拉这张的锁状态和记录
+  const detailId = detail?.id;
+  const detailMonth = detail?.month;
+  useEffect(() => {
+    if (!isAdmin || !detailId || !detailMonth || detailMonth >= LOCK_BEFORE_MONTH) return;
+    let active = true;
+    fetchWithAuth(`/api/payslips/lock?id=${detailId}`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!active || !d) return;
+        setLockLogsFor({ id: detailId, logs: Array.isArray(d.logs) ? d.logs : [] });
+        setDetail((cur) => (cur && cur.id === detailId ? { ...cur, lock_state: d.lock_state } : cur));
+      })
+      .catch(() => { if (active) setLockErrFor({ id: detailId, msg: "锁记录加载失败，请重试" }); });
+    return () => { active = false; };
+  }, [detailId, detailMonth, isAdmin]);
 
   useEffect(() => {
     let active = true;
@@ -265,6 +316,31 @@ export default function PayslipsPage() {
     } catch {
       setErr("操作失败");
     } finally { if (action === "pay") { payInFlight.current = false; setPayingId(null); } }
+  };
+
+  const lockAction = async (row: Payslip, action: "unlock" | "lock") => {
+    const reason = lockReason.trim();
+    if (action === "unlock" && !reason) { setLockErrFor({ id: row.id, msg: "解锁要先写原因" }); return; }
+    setLockBusy(true); setLockErrFor(null);
+    try {
+      const r = await fetchWithAuth("/api/payslips/lock", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: row.id, action, reason }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { setLockErrFor({ id: row.id, msg: d?.error || "操作失败" }); return; }
+      setLockLogsFor({ id: row.id, logs: Array.isArray(d.logs) ? d.logs : [] });
+      setLockReasonFor(null);
+      const apply = (p: Payslip) => (p.id === row.id ? { ...p, lock_state: d.lock_state } : p);
+      setPayslips((prev) => prev.map(apply));
+      setHistoryPayslips((prev) => prev.map(apply));
+      setDetail((cur) => (cur && cur.id === row.id ? { ...cur, lock_state: d.lock_state } : cur));
+    } catch {
+      setLockErrFor({ id: row.id, msg: "操作失败" });
+    } finally {
+      setLockBusy(false);
+    }
   };
 
   const deleteRow = async (id: number) => {
@@ -451,20 +527,20 @@ export default function PayslipsPage() {
                       </tr>
                     </thead>
                     <tbody>
-                      {payslips.map((p) => (
-                        <tr key={p.id} data-payslip-id={p.id} className={cn("border-b border-[var(--border)] last:border-0 hover:bg-[var(--muted)]/20", p.status === "打回" && "bg-red-500/[0.06]")}>
-                          <td className="py-2.5 px-4 font-medium whitespace-nowrap text-[var(--foreground)]">{p.employee_name}</td>
+                      {payslips.map((p) => { const lock = lockStateOf(p); const frozen = lock === "locked"; const old = lock !== "open"; return (
+                        <tr key={p.id} data-payslip-id={p.id} data-lock-state={lock} className={cn("border-b border-[var(--border)] last:border-0 hover:bg-[var(--muted)]/20", p.status === "打回" && "bg-red-500/[0.06]")}>
+                          <td className="py-2.5 px-4 font-medium whitespace-nowrap text-[var(--foreground)]">{p.employee_name}<LockBadge state={lock} /></td>
                           <td className="py-2.5 px-3 text-right tabular-nums">{p.base_salary}</td>
                           <td className="py-2.5 px-3 text-right tabular-nums">{p.diligence_bonus}</td>
                           <td className="py-2.5 px-3 text-right tabular-nums">{p.skill_allowance}</td>
                           <td className="py-2.5 px-3 text-right">
-                            <input type="number" min="0" step="0.01" value={p.bonus ?? ""} onChange={(e) => updateField(p.id, "bonus", e.target.value)} className="h-8 w-24 rounded-md border border-[var(--border)] bg-[var(--background)] px-2 text-right text-base text-[var(--foreground)] outline-none focus:border-[var(--ring)]" />
+                            <input type="number" min="0" step="0.01" value={p.bonus ?? ""} disabled={frozen} onChange={(e) => updateField(p.id, "bonus", e.target.value)} className="h-8 disabled:cursor-not-allowed disabled:opacity-60 w-24 rounded-md border border-[var(--border)] bg-[var(--background)] px-2 text-right text-base text-[var(--foreground)] outline-none focus:border-[var(--ring)]" />
                           </td>
                           <td className="py-2.5 px-3 text-right">
-                            {p.month >= "2026-12" ? <span title="返佣自动计算" className="tabular-nums">{Number(p.commission || 0).toFixed(2)}</span> : <input type="number" min="0" step="0.01" value={p.commission ?? ""} onChange={(e) => updateField(p.id, "commission", e.target.value)} className="h-8 w-24 rounded-md border border-[var(--border)] bg-[var(--background)] px-2 text-right text-base text-[var(--foreground)] outline-none focus:border-[var(--ring)]" />}
+                            {p.month >= "2026-12" ? <span title="返佣自动计算" className="tabular-nums">{Number(p.commission || 0).toFixed(2)}</span> : <input type="number" min="0" step="0.01" value={p.commission ?? ""} disabled={frozen} onChange={(e) => updateField(p.id, "commission", e.target.value)} className="h-8 disabled:cursor-not-allowed disabled:opacity-60 w-24 rounded-md border border-[var(--border)] bg-[var(--background)] px-2 text-right text-base text-[var(--foreground)] outline-none focus:border-[var(--ring)]" />}
                           </td>
                           <td className="py-2.5 px-3 text-right">
-                            <input type="number" min="0" step="0.01" value={p.overtime ?? ""} onChange={(e) => updateField(p.id, "overtime", e.target.value)} className="h-8 w-24 rounded-md border border-[var(--border)] bg-[var(--background)] px-2 text-right text-base text-[var(--foreground)] outline-none focus:border-[var(--ring)]" />
+                            <input type="number" min="0" step="0.01" value={p.overtime ?? ""} disabled={frozen} onChange={(e) => updateField(p.id, "overtime", e.target.value)} className="h-8 disabled:cursor-not-allowed disabled:opacity-60 w-24 rounded-md border border-[var(--border)] bg-[var(--background)] px-2 text-right text-base text-[var(--foreground)] outline-none focus:border-[var(--ring)]" />
                           </td>
                           <td className="py-2.5 px-3 text-right tabular-nums text-emerald-600">{(p.merit_income || 0).toFixed(2)}</td>
                           <td className="py-2.5 px-3 text-right tabular-nums font-semibold">{totalOf(p).toFixed(2)}</td>
@@ -475,7 +551,7 @@ export default function PayslipsPage() {
                           <td className="py-2.5 px-3 text-right tabular-nums text-[var(--muted-foreground)]">{(p.absence_deduction || 0).toFixed(2)}</td>
                           <td className="py-2.5 px-3 text-right tabular-nums text-red-500">{(p.demerit_deduction || 0).toFixed(2)}</td>
                           <td className="py-2.5 px-3 text-right">
-                            <input type="number" min="0" step="0.01" value={p.withholding_tax ?? ""} onChange={(e) => updateField(p.id, "withholding_tax", e.target.value)} className="h-8 w-24 rounded-md border border-[var(--border)] bg-[var(--background)] px-2 text-right text-base text-[var(--foreground)] outline-none focus:border-[var(--ring)]" />
+                            <input type="number" min="0" step="0.01" value={p.withholding_tax ?? ""} disabled={frozen} onChange={(e) => updateField(p.id, "withholding_tax", e.target.value)} className="h-8 disabled:cursor-not-allowed disabled:opacity-60 w-24 rounded-md border border-[var(--border)] bg-[var(--background)] px-2 text-right text-base text-[var(--foreground)] outline-none focus:border-[var(--ring)]" />
                           </td>
                           <td className="py-2.5 px-3 text-right tabular-nums font-semibold text-emerald-600">{(totalOf(p) - deductionOf(p)).toFixed(2)}</td>
                           <td className="py-2.5 px-3 text-center whitespace-nowrap">
@@ -488,24 +564,29 @@ export default function PayslipsPage() {
                           </td>
                           <td className="py-2.5 px-3 text-right whitespace-nowrap">
                             <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setDetail(p)}>详情</Button>
-                            <Button size="sm" className="h-7 text-xs ml-1" onClick={() => saveRow(p.id)} disabled={savingId === p.id}>
-                              {savingId === p.id ? "保存中…" : "保存"}
-                            </Button>
-                            {p.status === "草稿" && (
+                            {!frozen && (
+                              <Button size="sm" className="h-7 text-xs ml-1" onClick={() => saveRow(p.id)} disabled={savingId === p.id}>
+                                {savingId === p.id ? "保存中…" : "保存"}
+                              </Button>
+                            )}
+                            {old && (
+                              <Button size="sm" variant="outline" className="h-7 text-xs ml-1" onClick={() => setDetail(p)}>{frozen ? "解锁/记录" : "锁上/记录"}</Button>
+                            )}
+                            {!old && p.status === "草稿" && (
                               <Button size="sm" variant="outline" className="h-7 text-xs ml-1" onClick={() => flowAction(p.id, "send")}>发送</Button>
                             )}
-                            {p.status === "打回" && (
+                            {!old && p.status === "打回" && (
                               <Button size="sm" className="h-7 text-xs ml-1" onClick={() => flowAction(p.id, "send")}>重发</Button>
                             )}
-                            {p.status === "已确认" && (
+                            {!old && p.status === "已确认" && (
                               <Button size="sm" disabled={payingId !== null} className="min-h-11 text-xs ml-1" onClick={() => flowAction(p.id, "pay")}>{payingId === p.id ? "记录中…" : "确认已付款"}</Button>
                             )}
-                            {(p.status === "草稿" || p.status === "打回") && (
+                            {!old && (p.status === "草稿" || p.status === "打回") && (
                               <Button size="sm" variant="outline" className="h-7 text-xs ml-1 text-red-500" onClick={() => deleteRow(p.id)}>删除</Button>
                             )}
                           </td>
                         </tr>
-                      ))}
+                      ); })}
                     </tbody>
                   </table>
                 </div>
@@ -524,7 +605,39 @@ export default function PayslipsPage() {
                       <h3 className="min-w-0 font-semibold text-[var(--foreground)]">{detail.employee_name} · {detail.month} 工资单</h3>
                       <button aria-label="关闭工资单详情" className="flex size-11 shrink-0 items-center justify-center" onClick={() => setDetail(null)}><X className="size-5" /></button>
                     </div>
-                    <p className="mb-3 text-sm">当前状态：{detail.status}</p>
+                    <p className="mb-3 text-sm">当前状态：{detail.status}<LockBadge state={lockStateOf(detail)} /></p>
+                    {isAdmin && lockStateOf(detail) !== "open" && (
+                      <div data-payslip-lock-panel={detail.id} className="mb-4 rounded-lg border border-[var(--border)] bg-[var(--muted)]/30 p-3">
+                        {lockStateOf(detail) === "locked" ? (
+                          <>
+                            <p className="text-sm text-[var(--foreground)]">这张是 11 月及以前的工资，已经发过了，锁住不能改。真要改，写清原因再解锁这一张。</p>
+                            <textarea value={lockReason} onChange={(e) => setLockReasonFor({ id: detail.id, text: e.target.value })} maxLength={500} rows={2} placeholder="为什么要改？比如：奖金当时漏算了 500" aria-label="解锁原因" className="mt-2 w-full rounded-md border border-[var(--border)] bg-[var(--background)] px-2 py-1.5 text-base text-[var(--foreground)] outline-none focus:border-[var(--ring)]" />
+                            <Button size="sm" className="mt-2" disabled={lockBusy || !lockReason.trim()} onClick={() => lockAction(detail, "unlock")}>{lockBusy ? "处理中…" : "解锁这一张"}</Button>
+                          </>
+                        ) : (
+                          <>
+                            <p className="text-sm text-[var(--foreground)]">这张正在解锁中，只能改奖金、佣金、加班费、预扣税（在列表里改完点保存），状态不能动。改完记得锁上。</p>
+                            <Button size="sm" className="mt-2" disabled={lockBusy} onClick={() => lockAction(detail, "lock")}>{lockBusy ? "处理中…" : "改完了，锁上"}</Button>
+                          </>
+                        )}
+                        {lockErr && <p className="mt-2 text-xs text-[var(--destructive)]">{lockErr}</p>}
+                        <p className="mt-3 text-xs font-medium text-[var(--muted-foreground)]">解锁/修改记录（不能删）</p>
+                        {lockLogs.length === 0 ? (
+                          <p className="text-xs text-[var(--muted-foreground)]">还没有记录</p>
+                        ) : (
+                          <ul data-payslip-lock-logs={detail.id} className="mt-1 space-y-1">
+                            {lockLogs.map((l) => (
+                              <li key={l.id} className="text-xs text-[var(--foreground)]">
+                                <span className="tabular-nums text-[var(--muted-foreground)]">{toThaiTime(l.created_at)}</span>{" "}
+                                {l.actor_name} {l.action}
+                                {l.action === "修改" && <>：{l.field_label} {n(l.old_value).toFixed(2)} → {n(l.new_value).toFixed(2)}</>}
+                                {l.reason && <span className="text-[var(--muted-foreground)]">（原因：{l.reason}）</span>}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    )}
                     {(detail.status === "打回" || detail.reject_reason) && <p className="mb-4 whitespace-pre-wrap rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300">{detail.status === "打回" ? "修改意见" : "上次修改意见"}：{detail.reject_reason || "历史记录未保存修改意见"}</p>}
 
                     {/* 工资条：收入 / 扣除 / 净收入 */}
@@ -832,6 +945,7 @@ export default function PayslipsPage() {
                           <td className="py-2.5 px-3 text-right tabular-nums font-semibold text-emerald-600">{(totalOf(p) - deductionOf(p)).toFixed(2)}</td>
                           <td className="py-2.5 px-3 text-center whitespace-nowrap">
                             <span className={cn("rounded-full px-2 py-0.5 text-[0.65rem] font-medium", statusClass[p.status] || "bg-slate-500/15 text-slate-600")}>{p.status}</span>
+                            <LockBadge state={lockStateOf(p)} />
                           </td>
                           <td className="py-2.5 px-4 text-left">
                             {p.status === "打回" ? (

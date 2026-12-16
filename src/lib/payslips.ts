@@ -1,4 +1,5 @@
 import { refreshCommissionPayslips } from "./commission-payslips";
+import { isPayslipMonthLocked } from "./payslip-lock";
 /**
  * 工资单自动项计算与刷新的共享逻辑。
  * 生成工资单（POST /api/payslips）和工资设置保存后的草稿工资单自动刷新都复用这里，
@@ -274,6 +275,8 @@ export function refreshPayslipAutoFields(db: Db, employeeId: number, month: stri
     "SELECT id, name, base_salary, diligence_bonus, skill_allowance FROM employees WHERE id = ?"
   ).get(employeeId) as { id: number; name: string; base_salary: number | null; diligence_bonus: number | null; skill_allowance: number | null } | undefined;
   if (!e) return false;
+  // 第37轮：11 月及以前的工资条已锁住，员工资料/工资设置变了也不刷新。
+  if (isPayslipMonthLocked(month)) return false;
 
   const ps = db.prepare("SELECT id, status FROM payslips WHERE employee_id = ? AND month = ?").get(employeeId, month) as
     { id: number; status: string } | undefined;
