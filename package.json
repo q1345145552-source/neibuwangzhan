@@ -12,7 +12,9 @@
     "check:dup": "node scripts/check-duplicate-blocks.js",
     "test:flows": "node scripts/test-flows.js",
     "verify": "npm run check:enums && npm run check:dup && npm run test:flows && tsc --noEmit",
-    "lint": "eslint"
+    "lint": "eslint",
+    "check": "node scripts/check-all.cjs",
+    "check:fast": "node scripts/check-all.cjs --fast"
   },
   "dependencies": {
     "@base-ui/react": "^1.6.0",

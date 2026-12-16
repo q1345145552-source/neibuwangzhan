@@ -1,0 +1,35 @@
+# 一键检查（npm run check）的已知失败名单：一行一个测试名（不带 .cjs），# 之后是注释。
+# 来源：开发队列/报告/基线_20261216/结果.txt（2026-12-16，main f4adca3，90 个非界面测试里 20 个不过）。
+# 修好一个就把它从这里删掉；一键检查发现名单里的测试通过时会提醒。
+
+# 要求 ISOLATED_COMPILED_ROOT（必须在 /private/tmp 下的隔离编译目录跑）
+test-visualization-round3
+test-visualization-round4
+test-visualization-round5
+test-visualization-round6
+test-visualization-round7
+test-visualization-round8
+test-visualization-round9
+
+# 找不到 ./order-alerts
+test-progress-sync
+test-progress-adversarial
+
+# 沙箱依赖白名单过时
+test-boss-unfinished-todos
+test-shop-fee-management
+test-chat-meeting-card
+test-chat-report-card
+
+# Invalid URL（缺环境变量）
+test-commerce-imported-catalog
+test-original-customer-robustness
+
+# 缺 soffice
+test-company-office-preview
+
+# 断言不符，待查
+test-announcement-retell-submission
+test-meeting-todos
+test-ideas
+test-progress-startup
