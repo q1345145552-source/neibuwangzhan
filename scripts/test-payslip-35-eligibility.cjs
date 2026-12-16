@@ -28,7 +28,7 @@ function createHarness(routeSource) {
   const db = { prepare: (sql) => native.prepare(sql), exec: (sql) => native.exec(sql), transaction(fn) { const run = () => { native.exec('BEGIN IMMEDIATE'); try { const v = fn(); native.exec('COMMIT'); return v; } catch (e) { native.exec('ROLLBACK'); throw e; } }; run.immediate = run; return run; } };
   load('src/lib/leave-pay-schema.ts').ensureLeavePaySchema(db);
   const commission = { AUTO_COMMISSION_MONTH: '2026-12', refreshCommissionPayslips() {} };
-  const payroll = load('src/lib/payslips.ts', { './commission-payslips': commission });
+  const payroll = load('src/lib/payslips.ts', { './workday': load('src/lib/workday.ts'), './commission-payslips': commission });
   const deps = {
     'next/server': { NextResponse: { json: (body, init) => Response.json(body, init) } },
     '@/lib/db': { getDb: () => db, logOperation: (a, action, t, id, detail = '') => native.prepare('INSERT INTO audit_logs(actor,action,target_type,target_id,detail) VALUES (?,?,?,?,?)').run(a, action, t, id, detail) },
@@ -91,8 +91,9 @@ async function run() {
   const probation = h.slips('2026-12').find((p) => p.employee_id === ids.probation);
   assert.equal(probation.base_salary, 7777); assert.equal(probation.diligence_bonus, 0); assert.equal(probation.skill_allowance, 0);
   const leftDec = h.slips('2026-12').find((p) => p.employee_id === ids.leftDec);
-  assert.equal(leftDec.base_salary, 10000); assert.equal(leftDec.diligence_bonus, 500); assert.equal(leftDec.skill_allowance, 300); assert.equal(leftDec.status, '草稿');
-  console.log('PASS 试用期按档案现填工资整月算（7777/0/0）；12 月离职的按整月出，不折算');
+  // 第36轮起 12 月中离职按在职工作日折算：这个内存库没有假日表，只扣周日 → 12 月 27 个工作日，12-01～12-15 在职 13 个
+  assert.equal(leftDec.base_salary, Math.round(10000 * 13 / 27)); assert.equal(leftDec.diligence_bonus, Math.round(500 * 13 / 27)); assert.equal(leftDec.skill_allowance, Math.round(300 * 13 / 27)); assert.equal(leftDec.status, '草稿');
+  console.log('PASS 试用期按档案现填工资整月算（7777/0/0）；12 月中离职的有工资条，金额按第36轮在职工作日折算');
   assert.equal(JSON.stringify(h.native.prepare("SELECT * FROM payslips WHERE month <= '2026-11' ORDER BY id").all()), histBefore);
   console.log('PASS 生成 12 月时 2026-11 及以前的工资条一张都没变');
 

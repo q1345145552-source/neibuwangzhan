@@ -3,7 +3,7 @@ import { getDb, logOperation } from "@/lib/db";
 import { verifyAuth, isStaff } from "@/lib/auth";
 import { readJson } from "@/lib/req";
 import { AUTO_COMMISSION_MONTH, refreshCommissionPayslips } from "@/lib/commission-payslips";
-import { computeDeductions } from "@/lib/payslips";
+import { computePayslipAutoItems } from "@/lib/payslips";
 import { bangkokMonthKey } from "@/lib/time";
 
 const MONTH_RE = /^\d{4}-\d{2}$/;
@@ -60,7 +60,7 @@ export async function POST(req: NextRequest) {
 
   // 谁出工资条：2026-11 及以前保持原规则（只出在职）；2026-12 起试用期、待离职、离职日期落在本月的也出。
   // 离职状态只看 resignation_date：落在本月才出最后一个月，本月之前或没填离职日期的不出；停薪留职、客户账号、管理员不出。
-  // 入职日期在本月之后的都不出。试用期按档案里现在的工资整月算，不另设试用期工资。
+  // 入职日期在本月之后的都不出。试用期按档案里现在的工资算，不另设试用期工资；月中入职/离职的按在职工作日折算（第36轮）。
   const employees = (month >= WIDER_ELIGIBILITY_MONTH
     ? db.prepare(
       "SELECT id, name, base_salary, diligence_bonus, skill_allowance FROM employees WHERE role = 'employee' AND (hire_date = '' OR hire_date <= ?) AND (status IN ('在职', '试用期', '待离职') OR (status = '离职' AND substr(resignation_date, 1, 7) = ?))"
@@ -75,12 +75,8 @@ export async function POST(req: NextRequest) {
       const existing = db.prepare("SELECT id,status FROM payslips WHERE employee_id = ? AND month = ?").get(e.id, month) as { id: number; status: string } | undefined;
       // 新规则也只重算可编辑工资单，不能用重新生成覆盖已进入确认/发放流程的历史金额。
       if (existing && existing.status !== "草稿" && existing.status !== "打回") continue;
-      const base = e.base_salary ?? 0;
-      const diligence = e.diligence_bonus ?? 0;
-      const skill = e.skill_allowance ?? 0;
-      const totalSalary = base + diligence + skill; // 用于事假/病假按天扣
-      const ded = computeDeductions(db, e.name, month, totalSalary);
-      const summary = JSON.stringify({ attendance_days: ded.attendanceDays, late_details: ded.lateDetails, leave_details: ded.leaveDetails, calculation: ded.calculation });
+      // 2026-12 起月中入职/离职的按在职工作日折算底薪/勤奋奖/技能津贴（第36轮），整月在职的照旧
+      const { base, diligence, skill, ded, summary } = computePayslipAutoItems(db, e, month);
 
       // 功过联动：当月记优点总分×10 = 功过收入；当月记过总分×10 = 功过扣款
       const meritPoints = (db.prepare("SELECT COALESCE(SUM(points), 0) AS total FROM employee_records WHERE employee_id = ? AND type = 'merit' AND substr(created_at, 1, 7) = ?").get(e.id, month) as { total: number }).total;

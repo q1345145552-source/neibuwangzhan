@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getDb, logOperation } from "@/lib/db";
 import { verifyAuth, isStaff } from "@/lib/auth";
 import { readJson } from "@/lib/req";
+import { employmentWindow } from "@/lib/payslips";
 
 const MONTH_RE = /^\d{4}-\d{2}$/;
 
@@ -116,10 +117,13 @@ export async function POST(req: NextRequest) {
   let created = 0;
   db.transaction(() => {
     for (const e of employees) {
+      // 2026-12 起月中入职/离职的：只统计在职区间，应出勤 = 在职工作日（和工资条同一套，第36轮）
+      const employment = employmentWindow(db, e.id, month);
       // 出勤天数 + 迟到明细 + 早退明细 + 工作时间（同一批打卡记录）
-      const attRows = db.prepare(
+      const allAttRows = db.prepare(
         "SELECT date, check_in, check_out, work_hours FROM attendance WHERE employee_name = ? AND date LIKE ? AND check_in != '' ORDER BY date"
       ).all(e.name, `${month}%`) as { date: string; check_in: string; check_out: string; work_hours: number }[];
+      const attRows = employment ? allAttRows.filter(a => a.date >= employment.from && a.date <= employment.to) : allAttRows;
       const attendanceDays = attRows.length;
       const lateDetails: { date: string; minutes: number }[] = [];
       const earlyDetails: { date: string; minutes: number }[] = [];
@@ -134,11 +138,11 @@ export async function POST(req: NextRequest) {
       workHours = Math.round(workHours * 10) / 10;
 
       // 与工资计算保持同一月份边界，跨月请假只计入本月部分。
-      const monthFrom = `${month}-01`;
-      const monthTo = `${month}-${String(daysInMonth(month)).padStart(2, "0")}`;
-      const leaveRows = db.prepare(
+      const monthFrom = employment ? employment.from : `${month}-01`;
+      const monthTo = employment ? employment.to : `${month}-${String(daysInMonth(month)).padStart(2, "0")}`;
+      const leaveRows = (monthFrom > monthTo ? [] : db.prepare(
         "SELECT leave_type, start_date, end_date, start_time, end_time, images, COALESCE(pay_status,'不带薪') pay_status FROM leave_requests WHERE employee_name = ? AND status = '已通过' AND start_date <= ? AND end_date >= ? ORDER BY start_date"
-      ).all(e.name, monthTo, monthFrom) as { leave_type: string; start_date: string; end_date: string; start_time: string; end_time: string; images: string; pay_status: string }[];
+      ).all(e.name, monthTo, monthFrom)) as { leave_type: string; start_date: string; end_date: string; start_time: string; end_time: string; images: string; pay_status: string }[];
       const leaveDetails: { type: string; days: number; hours: number; has_certificate: boolean; pay_status: string; images: string[] }[] = [];
       let leaveDays = 0;
       for (const l of leaveRows) {
@@ -157,7 +161,8 @@ export async function POST(req: NextRequest) {
       }
 
       // 缺勤 = 应出勤 - 实际出勤 - 请假天数；负数按 0
-      const absenceDays = Math.max(0, expectedDays - attendanceDays - leaveDays);
+      const employeeExpectedDays = employment ? employment.employed_workdays : expectedDays;
+      const absenceDays = Math.max(0, employeeExpectedDays - attendanceDays - leaveDays);
 
       const lateJson = JSON.stringify(lateDetails);
       const earlyJson = JSON.stringify(earlyDetails);
@@ -166,11 +171,11 @@ export async function POST(req: NextRequest) {
       if (existing) {
         db.prepare(
           "UPDATE attendance_summaries SET employee_name = ?, attendance_days = ?, expected_days = ?, late_details = ?, early_details = ?, leave_details = ?, work_hours = ?, absence_days = ? WHERE employee_id = ? AND month = ?"
-        ).run(e.name, attendanceDays, expectedDays, lateJson, earlyJson, leaveJson, workHours, absenceDays, e.id, month);
+        ).run(e.name, attendanceDays, employeeExpectedDays, lateJson, earlyJson, leaveJson, workHours, absenceDays, e.id, month);
       } else {
         db.prepare(
           "INSERT INTO attendance_summaries (employee_id, employee_name, month, attendance_days, expected_days, late_details, early_details, leave_details, work_hours, absence_days) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-        ).run(e.id, e.name, month, attendanceDays, expectedDays, lateJson, earlyJson, leaveJson, workHours, absenceDays);
+        ).run(e.id, e.name, month, attendanceDays, employeeExpectedDays, lateJson, earlyJson, leaveJson, workHours, absenceDays);
         created++;
       }
     }

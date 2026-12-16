@@ -29,8 +29,24 @@ export function buildPayslipBreakdown(p: BreakdownPayslip) {
   try { const parsed = JSON.parse(p.summary || "{}"); if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) summary = parsed; } catch { /* legacy missing snapshot */ }
   const c = summary.calculation;
   const hasSnapshot = c?.version === 1 && ["total_salary", "daily_rate", "hourly_rate", "late_minutes", "expected_days", "absence_days", "leave_days"].every(k => typeof c[k] === "number" && Number.isFinite(c[k]));
+  // 第36轮：月中入职/离职按在职工作日折算（只有折算过的工资单才有 proration）
+  type ProrationItem = { key: string; label: string; before: unknown; after: unknown };
+  const pr = summary.proration as { version?: number; items?: ProrationItem[]; month_workdays: number; employed_workdays: number; ratio: number; employed_from: string; employed_to: string; rounding?: string } | undefined;
+  const items: ProrationItem[] = Array.isArray(pr?.items) ? pr.items : [];
+  const hasProration = !!pr && pr.version === 1 && Array.isArray(pr.items) && [pr.month_workdays, pr.employed_workdays, pr.ratio].every((n: unknown) => typeof n === "number" && Number.isFinite(n));
+  const prorated = new Map<string, { before: number; after: number }>(hasProration ? items.map(i => [i.key, { before: numeric(i.before), after: numeric(i.after) }]) : []);
+  const ratioText = hasProration && pr ? `${pr.employed_workdays}/${pr.month_workdays} = ${(pr.ratio * 100).toFixed(2)}%` : "";
   const sections: { title: string; lines: BreakdownLine[] }[] = [];
-  sections.push({ title: "收入明细", lines: [...incomeFields.map(([label, key]) => ({ label, formula: "工资单金额", amount: numeric(p[key]) })),
+  if (hasProration && pr) sections.push({ title: "在职折算", lines: [
+    { label: "本月工作日", formula: `${pr.month_workdays} 天（周一到周六，扣泰国法定假日）` },
+    { label: "在职工作日", formula: `${pr.employed_workdays} 天（${pr.employed_from} 至 ${pr.employed_to}，入职/离职当天算在职）` },
+    { label: "折算比例", formula: ratioText },
+    ...items.map(i => ({ label: `${i.label}折算`, formula: `折算前 ${money(numeric(i.before))} × ${ratioText} → 折算后 ${money(numeric(i.after))}（${pr.rounding || "四舍五入到整数泰铢"}）`, amount: numeric(i.after) })),
+  ] });
+  sections.push({ title: "收入明细", lines: [...incomeFields.map(([label, key]) => {
+    const item = prorated.get(key);
+    return { label, formula: item ? `按在职工作日折算：${money(item.before)} × ${ratioText}` : "工资单金额", amount: numeric(p[key]) };
+  }),
     { label: "收入合计", formula: "底薪 + 勤奋奖 + 技能津贴 + 奖金 + 佣金 + 加班费 + 功过收入", amount: income }] });
   if (Array.isArray(summary.commission_details)) {
     const details = summary.commission_details as PayslipCommissionDetail[];
@@ -46,7 +62,7 @@ export function buildPayslipBreakdown(p: BreakdownPayslip) {
     { label: "总工资", formula: `底薪 + 勤奋奖 + 技能津贴 = ${money(c.total_salary)} 铢` },
     { label: "日薪", formula: `${money(c.total_salary)} ÷ 30 = ${quantity(c.daily_rate)} 铢/天` },
     { label: "时薪", formula: `${quantity(c.daily_rate)} ÷ 8 = ${quantity(c.hourly_rate)} 铢/时` },
-    { label: "应出勤天数", formula: `${c.expected_days} 天` },
+    { label: "应出勤天数", formula: typeof c.employment_from === "string" ? `${c.expected_days} 天（只算在职 ${c.employment_from} 至 ${c.employment_to} 的工作日，不在职的日子不算缺勤）` : `${c.expected_days} 天` },
     { label: "实际出勤天数", formula: `${numeric(summary.attendance_days)} 天` },
     { label: "请假天数", formula: `${c.leave_days} 天（含带薪请假）` },
   ] : [
@@ -59,7 +75,9 @@ export function buildPayslipBreakdown(p: BreakdownPayslip) {
     lines.push({ label, formula: `${formula} = ${money(round(expected))} 铢`, amount: actual });
     if (round(expected) !== round(actual)) lines.push({ label: `${label}金额差异`, formula: `计算依据得出 ${money(round(expected))} 铢，工资单保存 ${money(actual)} 铢；以工资单金额为准，请核对原记录。` });
   }
-  formulaLine("社保", `底薪 ${money(numeric(p.base_salary))} × 5%`, numeric(p.base_salary) * .05, numeric(p.social_security));
+  // 社保算法不变：按档案整月底薪算；折算过的工资单用折算前底薪展示公式
+  const socialBase = prorated.get("base_salary")?.before ?? numeric(p.base_salary);
+  formulaLine("社保", `${prorated.has("base_salary") ? "折算前底薪" : "底薪"} ${money(socialBase)} × 5%`, socialBase * .05, numeric(p.social_security));
   if (hasSnapshot) {
     formulaLine("迟到扣款", `累计迟到 ${quantity(c.late_minutes)} 分钟；max(0, ${quantity(c.late_minutes)} − 30 分钟豁免) × 10`, Math.max(0, c.late_minutes - 30) * 10, numeric(p.late_deduction));
   } else lines.push({ label: "迟到扣款", formula: "历史未保存精确累计分钟及适用规则，展示原工资单金额", amount: numeric(p.late_deduction) });

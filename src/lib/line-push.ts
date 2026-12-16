@@ -1,6 +1,7 @@
 import type Database from "better-sqlite3";
 import { bossToday, currentOrderSteps, splitNames, STUCK_DAYS } from "./boss-today";
 import { recurringTaskPendingCounts } from "./recurring-tasks";
+import { isWorkday } from "./workday";
 import { boundStaff, lineConfig, lineReady, pushLine, setLineSetting, type LineConfig } from "./line";
 
 /**
@@ -25,10 +26,8 @@ export function bangkokClock(now: number): { date: string; minutes: number; week
   const local = new Date(now + 7 * 3_600_000);
   return { date: local.toISOString().slice(0, 10), minutes: local.getUTCHours() * 60 + local.getUTCMinutes(), weekday: local.getUTCDay() };
 }
-export function isWorkday(db: Database.Database, date: string): boolean {
-  if (new Date(date + "T00:00:00Z").getUTCDay() === 0) return false;
-  try { return !db.prepare("SELECT 1 FROM thai_holidays WHERE date=?").get(date); } catch { return true; }
-}
+// 工作日判断搬到 workday.ts（工资折算也要用），这里继续导出，调用方不用改。
+export { isWorkday };
 function inWindow(minutes: number, w: { from: number; until: number }) { return minutes >= w.from && minutes < w.until; }
 const md = (date: string) => { const [, m, d] = date.split("-").map(Number); return `${m}/${d}`; };
 const cut = (text: string, n = 60) => { const t = text.replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n) + "…" : t; };

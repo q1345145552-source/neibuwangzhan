@@ -5,6 +5,7 @@ import { refreshCommissionPayslips } from "./commission-payslips";
  * 保证「自动项怎么算」只有一份代码，不会两边算出来不一致。
  */
 import type { getDb } from "@/lib/db";
+import { isWorkday } from "./workday";
 
 type Db = ReturnType<typeof getDb>;
 
@@ -76,8 +77,63 @@ export function expectedAttendanceDays(month: string): number {
   return daysInMonth(month) - sundayCount(month) - (HOLIDAY_QUOTA[monthNumber] ?? 0);
 }
 
+// ── 月中入职/离职按在职工作日折算（第36轮，老板定）─────────────────────────────
+// 从 2026-12 的工资起：底薪、勤奋奖、技能津贴 × 本月在职工作日 ÷ 本月全部工作日，四舍五入到整数泰铢。
+// 工作日沿用系统现有算法 isWorkday（周一到周六，扣 thai_holidays）。入职当天、离职当天都算在职。
+// 不在职的日子不算出勤、不算缺勤、不算请假、不算迟到。整月在职的人完全不走这里，金额和以前一样。
+export const PRORATE_MONTH = "2026-12";
+
+export interface EmploymentWindow {
+  from: string;            // 本月在职第一天（含）
+  to: string;              // 本月在职最后一天（含）
+  month_workdays: number;  // 本月全部工作日
+  employed_workdays: number; // 本月在职期间的工作日
+}
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function nextDate(date: string): string {
+  const t = new Date(`${date}T00:00:00Z`);
+  t.setUTCDate(t.getUTCDate() + 1);
+  return t.toISOString().slice(0, 10);
+}
+
+/** from～to（含头尾）之间的工作日数，逐天用系统的 isWorkday 判断。 */
+export function countWorkdays(db: Db, from: string, to: string): number {
+  let n = 0;
+  for (let d = from; d <= to; d = nextDate(d)) if (isWorkday(db, d)) n++;
+  return n;
+}
+
+/**
+ * 本月在职区间。2026-11 及以前、或整月在职，返回 null（不折算，一切照旧）。
+ * 入职日期晚于 1 号 → 从入职当天起算；离职日期落在本月且早于月底 → 算到离职当天。
+ * 离职日期早于本月（脏数据）按没填处理，不折成 0。
+ */
+export function employmentWindow(db: Db, employeeId: number, month: string): EmploymentWindow | null {
+  if (month < PRORATE_MONTH) return null;
+  const row = db.prepare("SELECT hire_date, resignation_date FROM employees WHERE id = ?").get(employeeId) as
+    { hire_date: string | null; resignation_date: string | null } | undefined;
+  if (!row) return null;
+  const monthFrom = `${month}-01`;
+  const monthTo = `${month}-${String(daysInMonth(month)).padStart(2, "0")}`;
+  const hire = DATE_RE.test(row.hire_date || "") ? row.hire_date! : "";
+  const resign = DATE_RE.test(row.resignation_date || "") ? row.resignation_date! : "";
+  const from = hire && hire > monthFrom ? hire : monthFrom;
+  const to = resign && resign >= monthFrom && resign < monthTo ? resign : monthTo;
+  if (from === monthFrom && to === monthTo) return null;
+  return { from, to, month_workdays: countWorkdays(db, monthFrom, monthTo), employed_workdays: from <= to ? countWorkdays(db, from, to) : 0 };
+}
+
+/** 折算一项金额：整月金额 × 在职工作日 ÷ 本月工作日，四舍五入到整数泰铢。 */
+export function prorateAmount(full: number, w: EmploymentWindow): number {
+  if (w.month_workdays <= 0) return full;
+  return Math.round((full * w.employed_workdays) / w.month_workdays);
+}
+
 // 计算某员工某月的扣除：社保 / 迟到 / 事假 / 病假 / 缺勤；同时返回考勤汇总明细（出勤天数/迟到明细/请假明细）
-export function computeDeductions(db: Db, name: string, month: string, totalSalary: number) {
+// employment 不为空（2026-12 起月中入职/离职）时，只看在职区间内的打卡和请假，应出勤 = 在职工作日。
+export function computeDeductions(db: Db, name: string, month: string, totalSalary: number, employment: EmploymentWindow | null = null) {
   const base = (db.prepare("SELECT base_salary FROM employees WHERE name = ?").get(name) as { base_salary: number | null } | undefined)?.base_salary ?? 0;
 
   // 社保 = 底薪 * 5%
@@ -86,9 +142,10 @@ export function computeDeductions(db: Db, name: string, month: string, totalSala
   // 迟到：08:00 后的分钟数按月累计，前 30 分钟豁免，只扣超出部分。
   let lateMinutes = 0;
   const lateDetails: { date: string; minutes: number }[] = [];
-  const attRows = db.prepare(
+  const allAttRows = db.prepare(
     "SELECT date, check_in FROM attendance WHERE employee_name = ? AND date LIKE ? AND check_in != '' AND type != '请假' ORDER BY date"
   ).all(name, `${month}%`) as { date: string; check_in: string }[];
+  const attRows = employment ? allAttRows.filter(a => a.date >= employment.from && a.date <= employment.to) : allAttRows;
   for (const a of attRows) {
     const minutes = lateMinutesFromUtc(a.check_in);
     if (minutes > 0) {
@@ -104,12 +161,13 @@ export function computeDeductions(db: Db, name: string, month: string, totalSala
   // 所有已通过请假按本月交集计天；带薪同样记入请假天数，避免再被算成缺勤。
   let personalLeave = 0;
   let sickLeave = 0;
-  const monthFrom = `${month}-01`;
-  const monthTo = `${month}-${String(daysInMonth(month)).padStart(2, "0")}`;
+  // 折算时请假也只算在职区间内的部分
+  const monthFrom = employment ? employment.from : `${month}-01`;
+  const monthTo = employment ? employment.to : `${month}-${String(daysInMonth(month)).padStart(2, "0")}`;
   const leaveDetails: { type: string; days: number; hours: number; has_certificate: boolean; review_status: string; pay_status: string; images: string[]; start_date: string; end_date: string; quantity: number; unit: string; rate: number; amount: number }[] = [];
-  const leaveRows = db.prepare(
+  const leaveRows = (monthFrom > monthTo ? [] : db.prepare(
     "SELECT id, leave_type, start_date, end_date, start_time, end_time, images, COALESCE(pay_status,'不带薪') pay_status FROM leave_requests WHERE employee_name = ? AND status = '已通过' AND start_date <= ? AND end_date >= ? ORDER BY start_date"
-  ).all(name, monthTo, monthFrom) as { id: number; leave_type: string; start_date: string; end_date: string; start_time: string; end_time: string; images: string; pay_status: string }[];
+  ).all(name, monthTo, monthFrom)) as { id: number; leave_type: string; start_date: string; end_date: string; start_time: string; end_time: string; images: string; pay_status: string }[];
   for (const l of leaveRows) {
     const first = l.start_date < monthFrom ? monthFrom : l.start_date;
     const days = daysBetween(first, l.end_date > monthTo ? monthTo : l.end_date);
@@ -156,7 +214,8 @@ export function computeDeductions(db: Db, name: string, month: string, totalSala
 
   // 缺勤 = 应出勤 - 实际出勤 - 请假天数；负数按 0
   // 缺勤扣款与请假日薪统一使用总工资 / 30。
-  const expectedDays = expectedAttendanceDays(month);
+  // 折算的人：应出勤 = 在职期间的工作日（不在职的日子不算缺勤）
+  const expectedDays = employment ? employment.employed_workdays : expectedAttendanceDays(month);
   const leaveDays = leaveDetails.reduce((s, l) => s + l.days, 0);
   const absenceDays = Math.max(0, expectedDays - attendanceDays - leaveDays);
   const absenceDeduction = round2(absenceDays * dailyRate);
@@ -164,8 +223,44 @@ export function computeDeductions(db: Db, name: string, month: string, totalSala
   // 保存当次计算依据；查看/导出不重新读取后来变动的考勤或工资设置。
   const calculation = { version: 1, total_salary: totalSalary, daily_rate: dailyRate, hourly_rate: hourlyRate,
     late_minutes: lateMinutes, expected_days: expectedDays, absence_days: absenceDays, leave_days: leaveDays,
-    social, late, personal_leave: personalLeave, sick_leave: sickLeave, absence: absenceDeduction };
+    social, late, personal_leave: personalLeave, sick_leave: sickLeave, absence: absenceDeduction,
+    ...(employment ? { employment_from: employment.from, employment_to: employment.to } : {}) };
   return { social, late, personalLeave, sickLeave, absenceDeduction, expectedDays, absenceDays, attendanceDays, lateDetails, leaveDetails, calculation };
+}
+
+type SalaryEmployee = { id: number; name: string; base_salary: number | null; diligence_bonus: number | null; skill_allowance: number | null };
+
+/**
+ * 某员工某月工资单的自动项：底薪/勤奋奖/技能津贴（必要时折算）+ 扣除 + summary。
+ * 生成（POST）和工资设置后的草稿刷新共用。扣除里的日薪/时薪、社保仍按档案里的整月工资算（算法不变）。
+ */
+export function computePayslipAutoItems(db: Db, e: SalaryEmployee, month: string) {
+  const fullBase = e.base_salary ?? 0;
+  const fullDiligence = e.diligence_bonus ?? 0;
+  const fullSkill = e.skill_allowance ?? 0;
+  const totalSalary = fullBase + fullDiligence + fullSkill; // 用于事假/病假/缺勤按天扣
+  const employment = employmentWindow(db, e.id, month);
+  const ded = computeDeductions(db, e.name, month, totalSalary, employment);
+  const base = employment ? prorateAmount(fullBase, employment) : fullBase;
+  const diligence = employment ? prorateAmount(fullDiligence, employment) : fullDiligence;
+  const skill = employment ? prorateAmount(fullSkill, employment) : fullSkill;
+  const proration = employment ? {
+    version: 1,
+    month_workdays: employment.month_workdays,
+    employed_workdays: employment.employed_workdays,
+    employed_from: employment.from,
+    employed_to: employment.to,
+    ratio: employment.month_workdays > 0 ? employment.employed_workdays / employment.month_workdays : 1,
+    rounding: "四舍五入到整数泰铢",
+    items: [
+      { key: "base_salary", label: "底薪", before: fullBase, after: base },
+      { key: "diligence_bonus", label: "勤奋奖", before: fullDiligence, after: diligence },
+      { key: "skill_allowance", label: "技能津贴", before: fullSkill, after: skill },
+    ],
+  } : undefined;
+  const summary = JSON.stringify({ attendance_days: ded.attendanceDays, late_details: ded.lateDetails, leave_details: ded.leaveDetails, calculation: ded.calculation,
+    ...(proration ? { proration } : {}) });
+  return { base, diligence, skill, ded, summary };
 }
 
 /**
@@ -184,12 +279,7 @@ export function refreshPayslipAutoFields(db: Db, employeeId: number, month: stri
     { id: number; status: string } | undefined;
   if (!ps || (ps.status !== "草稿" && ps.status !== "打回")) return false;
 
-  const base = e.base_salary ?? 0;
-  const diligence = e.diligence_bonus ?? 0;
-  const skill = e.skill_allowance ?? 0;
-  const totalSalary = base + diligence + skill;
-  const ded = computeDeductions(db, e.name, month, totalSalary);
-  const summary = JSON.stringify({ attendance_days: ded.attendanceDays, late_details: ded.lateDetails, leave_details: ded.leaveDetails, calculation: ded.calculation });
+  const { base, diligence, skill, ded, summary } = computePayslipAutoItems(db, e, month);
 
   db.prepare(
     `UPDATE payslips SET employee_name = ?, base_salary = ?, diligence_bonus = ?, skill_allowance = ?, social_security = ?, late_deduction = ?, personal_leave_deduction = ?, sick_leave_deduction = ?, absence_deduction = ?, summary = ? WHERE employee_id = ? AND month = ?`
