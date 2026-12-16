@@ -1,6 +1,8 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- Orca、本地生产服务、隔离库和固定曼谷时间；需先构建。 */
 const assert=require('node:assert/strict'), fs=require('node:fs'), path=require('node:path'), http=require('node:http');
 const {spawn,spawnSync}=require('node:child_process');
+// 等手机菜单收起不靠动画帧（Orca 后台标签不跑 rAF），见 scripts/lib/orca-sidebar.cjs。
+const {waitSidebarSettled}=require('./lib/orca-sidebar.cjs');
 const cli=process.env.ORCA_CLI_COMMAND||'/Applications/Orca.app/Contents/Resources/bin/orca', port=3266, origin=`http://127.0.0.1:${port}`;
 let page;
 const command=args=>{const r=spawnSync(cli,[...args,'--json'],{encoding:'utf8',timeout:30000,maxBuffer:5e6});assert.equal(r.status,0,r.stdout+r.stderr);const out=JSON.parse(r.stdout);assert(out.ok,r.stdout);return out.result;};
@@ -28,7 +30,7 @@ const api=(token,url,method,body)=>evaluate(`fetch(${JSON.stringify(url)},{metho
   login(auth.tokens.boss,'/recurring-tasks');wait('[data-task-today]');browser('snapshot',['--interactive']);
   for(const width of [390,1440]){
    browser('viewport',['--width',String(width),'--height','900',...(width===390?['--mobile']:[])]);
-   if(width===390)evaluate("new Promise(resolve=>{const check=()=>document.querySelector('#sidebar-nav').getBoundingClientRect().right<=1?resolve(true):requestAnimationFrame(check);check()})");
+   if(width===390)waitSidebarSettled(browser,evaluate,width);
    const prefix=width===390?`[data-mobile-task-id="${auth.main}"]`:`[data-task-id="${auth.main}"]`;
    const status=evaluate(`document.querySelector('${prefix} [data-task-today]').textContent`);
    assert(status.includes('今天轮到 3 人，已做完 0 人')&&status.includes('还没做：验收甲、验收乙、验收丙')&&status.includes('最近 7 天没做：1 次'),status);
@@ -49,7 +51,7 @@ const api=(token,url,method,body)=>evaluate(`fetch(${JSON.stringify(url)},{metho
   const bossAfter=api(auth.tokens.boss,'/api/boss-today','GET').body;for(const key of Object.keys(bossBefore).filter(k=>!['generated_at','staff_today'].includes(k)))assert.deepEqual(bossAfter[key],bossBefore[key],key);
   console.log('UI PASS 4/13：另一会话做完后设置页自动更新，昨天HTML不变；老板今日原有聚合逐项不变、员工数字减1');
   for(const width of [390,1440]){
-   browser('viewport',['--width',String(width),'--height','900',...(width===390?['--mobile']:[])]);if(width===390)evaluate("new Promise(resolve=>{const check=()=>document.querySelector('#sidebar-nav').getBoundingClientRect().right<=1?resolve(true):requestAnimationFrame(check);check()})");assert(evaluate('document.documentElement.scrollWidth<=innerWidth'));
+   browser('viewport',['--width',String(width),'--height','900',...(width===390?['--mobile']:[])]);if(width===390)waitSidebarSettled(browser,evaluate,width);assert(evaluate('document.documentElement.scrollWidth<=innerWidth'));
    const shot=path.join(fixture,`round26-boss-${width}.png`);fs.copyFileSync(browser('full-screenshot').path,shot);console.log(`UI PASS 13 ${width}：老板新块无横向滚动；${shot}`);
   }
   const headings=evaluate("Array.from(document.querySelectorAll('section > header > span:first-child,section > div > div > h2 > span:first-child,section > h2 > span:first-child')).map(e=>Number(e.textContent))");assert.deepEqual(headings,Array.from({length:9},(_,i)=>i+1));

@@ -3,6 +3,7 @@
 // 先 next build，再运行；与测试数据脚本合起来覆盖第 10 轮的十条验收。
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), http = require('node:http');
 const { spawn, spawnSync } = require('node:child_process');
+const { waitSidebarSettled } = require('./lib/orca-sidebar.cjs');
 const cli = process.env.ORCA_CLI_COMMAND || '/Applications/Orca.app/Contents/Resources/bin/orca';
 const port = Number(process.env.ORDER_SCOPE_TEST_PORT || 3220), origin = `http://127.0.0.1:${port}`;
 let page;
@@ -27,8 +28,8 @@ const sort = values => [...values].sort();
 const scopeText = () => evaluate(`document.querySelector(${JSON.stringify(group('订单范围'))}).nextElementSibling.textContent`);
 function mobile(width) {
   browser('viewport', ['--width', String(width), '--height', '844', '--mobile']);
-  // 切窄屏时原侧栏有 200ms 收起动画，等它真正退出屏幕后再模拟用户点击。
-  evaluate("new Promise((resolve,reject)=>{const deadline=performance.now()+3000;function check(){if(document.querySelector('#sidebar-nav').getBoundingClientRect().right<=0)resolve(true);else if(performance.now()>deadline)reject(Error('手机菜单没有收起'));else requestAnimationFrame(check)}check()})");
+  // 切窄屏时原侧栏有 200ms 收起动画；Orca 后台标签不跑动画帧，先在测试页关掉过渡，再等它真正退出屏幕后模拟用户点击。
+  waitSidebarSettled(browser, evaluate, width, 0);
 }
 function assertLayout(label) {
   const result = evaluate(`(()=>{const viewport=document.documentElement.clientWidth;return {width:innerWidth,viewport,scroll:document.documentElement.scrollWidth,overflow:Array.from(document.querySelectorAll('main *')).filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.right>viewport}).map(e=>({tag:e.tagName,class:e.className,width:e.getBoundingClientRect().width,right:e.getBoundingClientRect().right,text:e.textContent.slice(0,80)})).slice(0,20),buttons:Array.from(document.querySelectorAll(${JSON.stringify(group(label) + ' button')}),b=>{const r=b.getBoundingClientRect();return {text:b.textContent,left:r.left,right:r.right,height:r.height,disabled:b.disabled}})}})()`);
@@ -50,7 +51,8 @@ async function main() {
   const navigate = (role, url, label = '快捷筛选') => {
     evaluate(`(()=>{localStorage.setItem('authToken',${JSON.stringify(auth.tokens[role])});location.href=${JSON.stringify(url)};return true})()`);
     wait(group(label));
-    if (label === '快捷筛选') evaluate("new Promise((resolve,reject)=>{const until=performance.now()+5000;function check(){if(!document.querySelector('main').textContent.includes('加载中...'))resolve(true);else if(performance.now()>until)reject(Error('订单加载未完成'));else requestAnimationFrame(check)}check()})");
+    // 等订单加载完：用 Orca 的 wait --fn 轮询，不用动画帧（后台标签不跑 rAF）。
+    if (label === '快捷筛选') browser('wait', ['--fn', "!document.querySelector('main').textContent.includes('加载中...')"]);
   };
   const companyOrders = db.prepare('SELECT * FROM orders WHERE business_type_id=?').all(auth.companyId);
   const companyAdminAll = sort(companyOrders.map(order => order.id));
