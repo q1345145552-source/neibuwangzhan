@@ -7,6 +7,8 @@ import { computeDeductions } from "@/lib/payslips";
 import { bangkokMonthKey } from "@/lib/time";
 
 const MONTH_RE = /^\d{4}-\d{2}$/;
+// 从这个月起，试用期/待离职/本月离职的员工也生成工资条（第35轮）
+const WIDER_ELIGIBILITY_MONTH = "2026-12";
 
 const FIELDS = "id, employee_id, employee_name, month, base_salary, diligence_bonus, skill_allowance, bonus, commission, overtime, merit_income, social_security, late_deduction, personal_leave_deduction, sick_leave_deduction, absence_deduction, demerit_deduction, withholding_tax, status, reject_reason, summary";
 
@@ -56,9 +58,16 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "当月还没结束，不能生成工资单，只能生成已过完的月份" }, { status: 400 });
   }
 
-  const employees = db.prepare(
-    "SELECT id, name, base_salary, diligence_bonus, skill_allowance FROM employees WHERE status = '在职' AND role = 'employee' AND (hire_date = '' OR hire_date <= ?)"
-  ).all(`${month}-31`) as { id: number; name: string; base_salary: number | null; diligence_bonus: number | null; skill_allowance: number | null }[];
+  // 谁出工资条：2026-11 及以前保持原规则（只出在职）；2026-12 起试用期、待离职、离职日期落在本月的也出。
+  // 离职状态只看 resignation_date：落在本月才出最后一个月，本月之前或没填离职日期的不出；停薪留职、客户账号、管理员不出。
+  // 入职日期在本月之后的都不出。试用期按档案里现在的工资整月算，不另设试用期工资。
+  const employees = (month >= WIDER_ELIGIBILITY_MONTH
+    ? db.prepare(
+      "SELECT id, name, base_salary, diligence_bonus, skill_allowance FROM employees WHERE role = 'employee' AND (hire_date = '' OR hire_date <= ?) AND (status IN ('在职', '试用期', '待离职') OR (status = '离职' AND substr(resignation_date, 1, 7) = ?))"
+    ).all(`${month}-31`, month)
+    : db.prepare(
+      "SELECT id, name, base_salary, diligence_bonus, skill_allowance FROM employees WHERE status = '在职' AND role = 'employee' AND (hire_date = '' OR hire_date <= ?)"
+    ).all(`${month}-31`)) as { id: number; name: string; base_salary: number | null; diligence_bonus: number | null; skill_allowance: number | null }[];
 
   let created = 0;
   db.transaction(() => {
