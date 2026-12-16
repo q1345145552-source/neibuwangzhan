@@ -97,7 +97,9 @@ function harness(db) {
       if (id === '@/lib/order-access') return load('orderAccess');
       if (id === './order-list-filters') return load('ownerNames');
       if (id === './client-scope') return load('scope');
-      if (id === '@/lib/order-alerts' || id === './order-alerts') return { notifyNextStep: (...args) => (metrics.alerts ||= []).push(['next', ...args]), notifySyncBackFailure: (...args) => (metrics.alerts ||= []).push(['syncBack', ...args]) };
+      if (id === '@/lib/order-alerts' || id === './order-alerts') return { notifyNextStep: (...args) => (metrics.alerts ||= []).push(['next', ...args]), notifySyncBackFailure: (...args) => (metrics.alerts ||= []).push(['syncBack', ...args]),
+        // 第32轮：全员通知领取/处理后自动消掉，夹具里没有全员通知，给空替身
+        isUnclaimedUnclassified: () => false, settleUnclassifiedClaim: () => 0, settleCustomerDocuments: () => 0 };
       // 订单 PATCH（取消）用不到的后来新增依赖：一旦被调用就报错，不悄悄放过
       const unused = name => new Proxy({}, { get: (_, k) => k === '__esModule' ? true : k === 'CustomerPaymentError' ? class CustomerPaymentError extends Error {} : () => { throw Error(`UNEXPECTED_CALL ${name}.${String(k)}`); } });
       if (['@/lib/order-customer', '@/lib/delivery-sync', '@/lib/customer-payment'].includes(id)) return unused(id);

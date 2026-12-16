@@ -8,7 +8,7 @@ import { getDb, getLegacyOrderStepsWithDocs, getOrderStepsWithDocs, logOperation
 import { checkOrderCustomer, createOrderCustomer } from "@/lib/order-customer";
 import { subServices } from "@/lib/constants";
 import { orderStatusFromSteps } from "@/lib/step-status";
-import { notifyNextStep } from "@/lib/order-alerts";
+import { isUnclaimedUnclassified, notifyNextStep, settleUnclassifiedClaim } from "@/lib/order-alerts";
 import { queueProgressEventsForOrder, requestProgressFlush } from "@/lib/progress-sync";
 import { approvePending } from "@/lib/cancel-sync";
 import { isClientOrderVisible } from "@/lib/client-scope";
@@ -324,6 +324,8 @@ export async function PATCH(
           throw new AmountConflict(`这张单刚被别人改过，内部这次的修改都没保存；客户的账单已经改成 ${storefrontAmount.amount} 元，请刷新页面看看`);
         }
       }
+      // 领取前是不是「待分类、没人领」：在事务里读最新值，领取的消通知和领取一起提交或一起回滚（第32轮）
+      const wasUnclaimed = isUnclaimedUnclassified(db, id);
       if (newCustomer) createOrderCustomer(db, newCustomer, auth.name || "", id);
       if (reassign) {
         const fresh = db.prepare("SELECT sub_service_type, status, responsible_person FROM orders WHERE id = ?").get(id) as { sub_service_type: string; status: string; responsible_person: string | null };
@@ -359,6 +361,11 @@ export async function PATCH(
         });
       }
       db.prepare(sql).run(...values);
+      // 这次填了负责人或归了业务线 = 领取：这张单发给全员的「待分类订单待领取」还没读的都标已读，补一句由谁领取
+      if (wasUnclaimed && !isUnclaimedUnclassified(db, id)) {
+        const owner = String((db.prepare("SELECT responsible_person FROM orders WHERE id = ?").get(id) as { responsible_person: string | null }).responsible_person ?? "").trim();
+        settleUnclassifiedClaim(db, id, owner || auth.name || "");
+      }
       const progressQueued = queueProgressEventsForOrder(id, db);
       // 管理员直接取消：这张单上客户待处理的取消申请一并记同意并回传（2026-10-03，规则 19）；
       // 放在进度入队之后，结果里带的才是这次取消对应的进度版本

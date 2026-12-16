@@ -9,6 +9,7 @@ import { getDb, logOperation } from "@/lib/db";
 import { queueDocumentReview, requestProgressFlush } from "@/lib/progress-sync";
 import { customerDocumentDeleteError, isLiveCustomerSubmission, syncDocumentDelivery } from "@/lib/delivery-sync";
 import { AWAITING_CONFIRMATION_ERROR, isAwaitingConfirmation } from "@/lib/order-confirm";
+import { settleCustomerDocuments } from "@/lib/order-alerts";
 
 export async function GET(
   req: NextRequest,
@@ -154,6 +155,11 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (link && status !== undefined && nextStatus !== existing.status) {
       db.prepare("UPDATE documents SET status = ? WHERE id IN (SELECT document_id FROM sync_documents WHERE submission_id = ?) AND id <> ?").run(nextStatus, link.submission_id, document_id);
       review = queueDocumentReview(db, link.submission_id, nextStatus, String(review_note || ""));
+      // 客户站送来的资料审核通过或退回 = 有人处理了：这张客户单的「客户提交了资料」全员通知里没读的标已读（第32轮，同一事务）
+      if (nextStatus !== "待审核") {
+        const source = db.prepare("SELECT source_order_no FROM sync_documents WHERE document_id = ? LIMIT 1").get(document_id) as { source_order_no: string } | undefined;
+        if (source?.source_order_no) settleCustomerDocuments(db, source.source_order_no, auth.name || "", (existing as { created_at?: string }).created_at);
+      }
     }
     // 对客公开状态变化：客户站同步单交付或撤回（2026-10-03）
     const after = db.prepare("SELECT * FROM documents WHERE id = ? AND order_id = ?").get(document_id, id) as Parameters<typeof syncDocumentDelivery>[3];

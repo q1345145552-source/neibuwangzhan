@@ -1,6 +1,9 @@
 import type Database from "better-sqlite3";
 import { isParallelFlow } from "./step-status";
 
+const UNCLASSIFIED_ALERT_TITLE = "待分类订单待领取";
+const CUSTOMER_DOCS_ALERT_TITLE = "客户提交了资料";
+
 /**
  * 发给全体在职员工的提醒：按人各写一条（同请假提醒的写法），客户账号与离职员工不发。
  *
@@ -28,7 +31,50 @@ export function notifyUnclassifiedOrder(
   orderId: string,
   detail: string,
 ): void {
-  notifyAllStaff(db, "待分类订单待领取", detail, orderId);
+  notifyAllStaff(db, UNCLASSIFIED_ALERT_TITLE, detail, orderId);
+}
+
+/**
+ * 全员通知有人处理后自动消掉（2026-12-16 第32轮）：把这条全员通知里还没读的各行标成已读，正文后面补一句由谁处理。
+ * 已读的行一个字都不动；不删任何行；只认 type ''、related_type 'order' 和指定标题，别的通知不受影响。
+ * createdUpTo 给了就只消这个时间（含，放宽 2 秒）之前发的，后来新到的同类通知不跟着消。
+ */
+function settleStaffBroadcast(db: Database.Database, title: string, relatedId: string, note: string, createdUpTo?: string): number {
+  if (!relatedId) return 0;
+  // 资料和通知在同一个事务里先后写，datetime('now') 可能差一秒：放宽 2 秒，同一批的通知不漏
+  const limit = createdUpTo ? " AND julianday(created_at) <= julianday(?) + 2.0 / 86400" : "";
+  const args: string[] = [note, title, relatedId];
+  if (createdUpTo) args.push(createdUpTo);
+  return db.prepare(
+    `UPDATE notifications SET is_read = 1, body = COALESCE(body, '') || ?
+     WHERE type = '' AND related_type = 'order' AND title = ? AND related_id = ? AND is_read = 0${limit}`
+  ).run(...args).changes;
+}
+
+/** 这张单现在是不是「待分类、还没人领」：口径同侧栏「待分类（待领取）」角标（负责人为空，业务线是待分类或子服务还是待分类）。 */
+export function isUnclaimedUnclassified(db: Database.Database, orderId: string): boolean {
+  const row = db.prepare(
+    `SELECT o.responsible_person, o.sub_service_type, b.name AS bt FROM orders o LEFT JOIN business_types b ON b.id = o.business_type_id WHERE o.id = ?`
+  ).get(orderId) as { responsible_person: string | null; sub_service_type: string | null; bt: string | null } | undefined;
+  if (!row) return false;
+  return !String(row.responsible_person ?? "").trim() && (row.bt === "待分类" || row.sub_service_type === "storefront-unclassified");
+}
+
+/**
+ * 待分类订单被领取（填了负责人或归了业务线）：这张单的「待分类订单待领取」通知里还没读的都标已读，补一句「已由谁领取」。
+ * 必须在领取的同一个事务里调用（领取失败一起回滚）；调用方先确认这次操作前是「待分类、没人领」，之后不是了。
+ */
+export function settleUnclassifiedClaim(db: Database.Database, orderId: string, claimer: string): number {
+  return settleStaffBroadcast(db, UNCLASSIFIED_ALERT_TITLE, orderId, `\n已由${claimer || "同事"}领取。`);
+}
+
+/**
+ * 客户站资料被处理（有人在订单详情里把客户站送来的资料审核通过或退回）：这张客户单的「客户提交了资料」通知里
+ * 还没读的标已读，补一句「已由谁处理」。只消这份资料送到时及以前发的，之后新送来的资料通知照旧没读。
+ * 必须在审核的同一个事务里调用。
+ */
+export function settleCustomerDocuments(db: Database.Database, sourceOrderNo: string, handler: string, documentCreatedAt?: string): number {
+  return settleStaffBroadcast(db, CUSTOMER_DOCS_ALERT_TITLE, sourceOrderNo, `\n已由${handler || "同事"}处理。`, documentCreatedAt || undefined);
 }
 
 /** 客户站送来资料的提醒（2026-10-03 资料打通）：一批算一条，每个在职员工一条。 */
@@ -37,7 +83,7 @@ export function notifyCustomerDocuments(
   sourceOrderNo: string,
   detail: string,
 ): void {
-  notifyAllStaff(db, "客户提交了资料", detail, sourceOrderNo);
+  notifyAllStaff(db, CUSTOMER_DOCS_ALERT_TITLE, detail, sourceOrderNo);
 }
 
 /** 客户站新单提醒（2026-10-03 老板选「发给所有员工」：已对上业务线的新单也提醒）。related_id 用第一张对上业务线的办理单号（10-16 起）。 */
