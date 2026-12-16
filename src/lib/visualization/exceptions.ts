@@ -25,10 +25,10 @@ const date=(v:unknown)=>{const t=utcMillis(v);return t===null?null:new Date(t).t
 /** Never return/substitute raw errors, even when they contain an URL, token or customer data. */
 export function safeFailureCategory(value:unknown):string {
   if(typeof value!=='string'||!value.trim())return '未记录失败类别';
-  if(/timeout|timed out|AbortError/i.test(value))return '请求超时或中止';
-  if(/ECONNREFUSED|ENOTFOUND|ECONNRESET|fetch failed/i.test(value))return '连接或解析异常';
-  if(/HTTP [45]\d\d\b/.test(value))return 'HTTP响应异常';
-  if(/客户站未确认/.test(value))return '本地未取得匹配回执';
+  if(/timeout|timed out|AbortError/i.test(value))return '对方太久没回应';
+  if(/ECONNREFUSED|ENOTFOUND|ECONNRESET|fetch failed/i.test(value))return '连不上对方，或对方回的内容看不懂';
+  if(/HTTP [45]\d\d\b/.test(value))return '对方网站返回出错';
+  if(/客户站未确认/.test(value))return '客户网站还没确认收到';
   return '其他发送失败（原文已隐藏）';
 }
 export function exceptions(reader:Reader,o:ExceptionOptions,now:Date=new Date()) {
@@ -47,49 +47,49 @@ export function exceptions(reader:Reader,o:ExceptionOptions,now:Date=new Date())
   const submissions=read(EXCEPTION_QUERIES.submissions),requests=read(EXCEPTION_QUERIES.requests),cancels=read(EXCEPTION_QUERIES.cancels),docs=read(EXCEPTION_QUERIES.documents),certificates=read(EXCEPTION_QUERIES.certificates);
 
   function mapDocumentEvent(row:Row):{ids:unknown[];kind:string;reason:string|null} {
-    const bad=(reason:string)=>({ids:[],kind:'事件类型无法判断',reason});
-    if(typeof row.payload!=='string'||row.payload.length>1000000)return bad('本地事件内容无法解析');
+    const bad=(reason:string)=>({ids:[],kind:'发送内容看不清',reason});
+    if(typeof row.payload!=='string'||row.payload.length>1000000)return bad('发送记录的内容看不懂');
     let p:Record<string,unknown>;
-    try{const value=JSON.parse(row.payload);if(!value||typeof value!=='object'||Array.isArray(value))return bad('本地事件内容格式无效');p=value;}catch{return bad('本地事件内容无法解析');}
+    try{const value=JSON.parse(row.payload);if(!value||typeof value!=='object'||Array.isArray(value))return bad('发送记录的格式不对');p=value;}catch{return bad('发送记录的内容看不懂');}
     const source=identifier(p.source_order_no),key=identifier(row.submission_id);
-    if(!key)return bad('事件对象编号无法判断');
-    if(Object.hasOwn(p,'source_order_no')&&!source)return bad('来源编号类型或格式无法判断');
+    if(!key)return bad('发送记录里的编号看不清');
+    if(Object.hasOwn(p,'source_order_no')&&!source)return bad('网站订单号的类型或格式不对');
     const event=p.event===undefined?'review':p.event;
     if(event==='review'){
       if(identifier(p.submission_id)!==key)return bad('资料提交编号不一致');
-      if(!submissions||!docs||!orders)return bad('本地资料映射读取失败');
+      if(!submissions||!docs||!orders)return bad('资料对应关系没读出来');
       const linked=submissions.filter(s=>s.submission_id===key);
-      if(!linked.length)return bad('未找到本地资料副本关系');
+      if(!linked.length)return bad('找不到这份资料对应的订单');
       const sourceSet=new Set(linked.map(s=>identifier(s.source_order_no)));
-      if(sourceSet.size!==1||sourceSet.has(null)||(source&&!sourceSet.has(source)))return bad('本地资料来源关系冲突');
-      if(linked.some(s=>!orderMap.has(String(s.internal_order_id))||!docs.some(d=>d.id===s.document_id&&d.order_id===s.internal_order_id)))return bad('本地资料副本目标缺失或不一致');
+      if(sourceSet.size!==1||sourceSet.has(null)||(source&&!sourceSet.has(source)))return bad('这份资料对应的网站订单有冲突');
+      if(linked.some(s=>!orderMap.has(String(s.internal_order_id))||!docs.some(d=>d.id===s.document_id&&d.order_id===s.internal_order_id)))return bad('这份资料对应的订单或文件找不到或对不上');
       return {ids:linked.map(s=>s.internal_order_id),kind:'资料审核结果',reason:null};
     }
     if(event==='request'||event==='cancel'){
       if(!source||identifier(p.request_id)!==key)return bad('申请编号或来源无法核对');
       const table=event==='request'?requests:cancels;
-      if(!table||!orders)return bad('本地申请映射读取失败');
+      if(!table||!orders)return bad('申请对应关系没读出来');
       const matches=table.filter(r=>r.id===key&&r.source_order_no===source);
-      if(matches.length!==1||!orderMap.has(String(matches[0].internal_order_id)))return bad('申请对应办理份缺失或关系不唯一');
-      if(event==='cancel'&&(!Number.isSafeInteger(p.line_no)||Number(p.line_no)<=0||!Number.isSafeInteger(p.copy_no)||Number(p.copy_no)<=0||p.line_no!==matches[0].line_no||p.copy_no!==matches[0].copy_no))return bad('取消申请份序无法核对');
+      if(matches.length!==1||!orderMap.has(String(matches[0].internal_order_id)))return bad('申请找不到对应的办理份，或对应了不止一份');
+      if(event==='cancel'&&(!Number.isSafeInteger(p.line_no)||Number(p.line_no)<=0||!Number.isSafeInteger(p.copy_no)||Number(p.copy_no)<=0||p.line_no!==matches[0].line_no||p.copy_no!==matches[0].copy_no))return bad('取消申请是第几份核对不上');
       return {ids:[matches[0].internal_order_id],kind:event==='request'?'补件要求':'取消申请结果',reason:null};
     }
     if(event==='delivery'){
       if(!source||identifier(p.delivery_id)!==key)return bad('交付编号或来源无法核对');
-      const m=/^(doc|cert)-([1-9]\d*)$/.exec(key);if(!m||!Number.isSafeInteger(Number(m[2])))return bad('交付目标编号无法识别');
-      const table=m[1]==='doc'?docs:certificates;if(!table||!orders||!inbox)return bad('本地交付映射读取失败');
+      const m=/^(doc|cert)-([1-9]\d*)$/.exec(key);if(!m||!Number.isSafeInteger(Number(m[2])))return bad('交付文件的编号看不懂');
+      const table=m[1]==='doc'?docs:certificates;if(!table||!orders||!inbox)return bad('交付对应关系没读出来');
       const matches=table.filter(r=>r.id===Number(m[2]));
-      if(matches.length!==1||!orderMap.has(String(matches[0].order_id)))return bad('本地交付目标缺失或不唯一');
+      if(matches.length!==1||!orderMap.has(String(matches[0].order_id)))return bad('交付文件找不到对应订单，或对应了不止一单');
       const target=matches[0].order_id;
-      if(!inbox.some(i=>i.internal_order_id===target&&i.source_order_no===source))return bad('交付目标来源未能核对');
+      if(!inbox.some(i=>i.internal_order_id===target&&i.source_order_no===source))return bad('交付文件对应的网站订单核对不上');
       return {ids:[target],kind:'交付文件或撤回结果',reason:null};
     }
-    return bad('本地事件类型无法识别');
+    return bad('发送记录的类型看不懂');
   }
   const channelInfo:Record<string,{state:ExceptionModule['status'];lastSentAt:string|null;lastSentState:'known'|'unrecorded'|'unknown'|'failed';invalidSentTimes:number}>={};
   for(const channel of ['progress','documents'] as const){
     const rows=read(channel==='progress'?EXCEPTION_QUERIES.progress:EXCEPTION_QUERIES.documentsOutbox);
-    if(!rows){addModule('outbox_'+channel,'outbox',channel==='progress'?'进度出站':'资料出站','failed','队列读取失败，不显示伪0');channelInfo[channel]={state:'failed',lastSentAt:null,lastSentState:'failed',invalidSentTimes:0};continue;}
+    if(!rows){addModule('outbox_'+channel,'outbox',channel==='progress'?'办理进度同步':'资料同步','failed','发送记录没读出来，所以不显示数字（不是 0）');channelInfo[channel]={state:'failed',lastSentAt:null,lastSentState:'failed',invalidSentTimes:0};continue;}
     let unknown=unique(rows,'id').conflicts,invalidSentTimes=0;const acknowledgements:string[]=[];
     for(const row of unique(rows,'id').rows){
       const status=row.status,attempts=row.attempts;
@@ -97,27 +97,27 @@ export function exceptions(reader:Reader,o:ExceptionOptions,now:Date=new Date())
       if(status==='sent'){const acknowledged=date(row.sent_at);if(acknowledged)acknowledgements.push(acknowledged);else invalidSentTimes++;}
       if(validState&&status==='sent'&&date(row.sent_at))continue;
       const category:ExceptionCategory=!validState||status==='sent'?'outbox_unknown':attempts===0?'outbox_waiting':'outbox_retry';
-      const item=base('outbox:'+channel+':'+opaque(row.id),row.id,'outbox',category,'事件',channel==='progress'?'办理进度出站事件':'资料通道出站事件',[],row.created_at,'出站事件创建时间');item.channel=channel;
+      const item=base('outbox:'+channel+':'+opaque(row.id),row.id,'outbox',category,'事件',channel==='progress'?'发给客户网站的办理进度':'发给客户网站的资料消息',[],row.created_at,'发送记录生成时间');item.channel=channel;
       item.attempts=typeof attempts==='number'&&Number.isSafeInteger(attempts)&&attempts>=0?attempts:null;
       item.atExistingThreshold=validState&&status==='pending'&&Number(attempts)>=6; // Existing ALERT_ATTEMPTS=6; never triggers notifications.
       item.nextAttemptAt=date(row.next_attempt_at);item.failureCategory=safeFailureCategory(row.last_error);
-      if(!validState)item.notes.push('队列状态或尝试次数无法判断');
-      if(status==='sent')item.notes.push('原记录为已发送，回执时间无法判断，不当当前失败');
-      if(!item.date)item.notes.push('事件创建时间缺失或无效');
-      if(row.next_attempt_at!==null&&row.next_attempt_at!==''&&!item.nextAttemptAt)item.notes.push('下次尝试时间缺失或无效');
+      if(!validState)item.notes.push('发送状态或已发次数看不清');
+      if(status==='sent')item.notes.push('记录显示已发出，但发送成功的时间看不清；不算发送失败');
+      if(!item.date)item.notes.push('生成时间缺失或不对');
+      if(row.next_attempt_at!==null&&row.next_attempt_at!==''&&!item.nextAttemptAt)item.notes.push('下次重发时间缺失或不对');
       if(channel==='progress'){
         const links=inbox?.filter(i=>i.id===row.inbox_id)||[];
-        if(!inbox||!orders)item.reason='本地进度映射读取失败';
-        else if(links.length!==1||!orderMap.has(String(links[0].internal_order_id)))item.reason='进度事件尚未找到唯一有效办理份关系';
+        if(!inbox||!orders)item.reason='进度对应关系没读出来';
+        else if(links.length!==1||!orderMap.has(String(links[0].internal_order_id)))item.reason='这条进度找不到唯一对应的办理份';
         else item.orders=refs([links[0].internal_order_id]);
         item.kind='办理进度';
       }else{const mapped=mapDocumentEvent(row);item.orders=refs(mapped.ids);item.reason=mapped.reason;item.kind=mapped.kind;}
-      if(!item.orders.length&&!item.reason)item.reason='未关联有效内部办理份';
+      if(!item.orders.length&&!item.reason)item.reason='找不到对应的办理份';
       if(category==='outbox_unknown'||item.notes.length||item.reason)unknown++;
       items.push(item);
     }
     acknowledgements.sort();channelInfo[channel]={state:unknown||invalidSentTimes?'unknown':'success',lastSentAt:acknowledgements.at(-1)||null,lastSentState:invalidSentTimes?'unknown':acknowledgements.length?'known':'unrecorded',invalidSentTimes};
-    addModule('outbox_'+channel,'outbox',channel==='progress'?'进度出站':'资料出站',unknown||invalidSentTimes?'unknown':'success',unknown||invalidSentTimes?'部分事件或回执信息无法判断；只展示已证本地事实':'');
+    addModule('outbox_'+channel,'outbox',channel==='progress'?'办理进度同步':'资料同步',unknown||invalidSentTimes?'unknown':'success',unknown||invalidSentTimes?'有些发送记录或发送成功的时间看不清；下面只列能确定的部分，不是全部':'');
   }
 
   try{
@@ -131,45 +131,45 @@ export function exceptions(reader:Reader,o:ExceptionOptions,now:Date=new Date())
         if(fact.category==='satisfied')continue;
         const category:ExceptionCategory=fact.category==='unknown'?'material_unknown':fact.category;
         const unit=fact.kind.includes('文件')?'文件':'需求项';
-        const item=base('material:'+row.id+':'+fact.kind+':'+fact.id,fact.id,'materials',category,unit,fact.name,[row.id],row.createdAt,'办理份内部创建时间');
-        item.closedMaterial=closed;item.notes.push(fact.kind+' #'+fact.id+' · '+fact.status);item.link=row.href;if(fact.documentId)item.notes.push('对应文档 #'+fact.documentId);if(closed)item.notes.push('关闭订单的不一致或历史事实，不计当前催办');items.push(item);
+        const item=base('material:'+row.id+':'+fact.kind+':'+fact.id,fact.id,'materials',category,unit,fact.name,[row.id],row.createdAt,'办理份建单时间');
+        item.closedMaterial=closed;item.notes.push(fact.kind+' #'+fact.id+' · '+fact.status);item.link=row.href;if(fact.documentId)item.notes.push('对应文档 #'+fact.documentId);if(closed)item.notes.push('订单已结束，这是遗留下来对不上的地方，不用催办');items.push(item);
       }
-      for(const step of row.steps?.filter(s=>s.status==='阻塞')||[]){const item=base('blocked:'+row.id+':'+step.id,step.id,'materials','blocked','步骤',step.name,[row.id],row.createdAt,'办理份内部创建时间');item.closedMaterial=closed;item.link=row.href;item.notes.push('步骤 #'+step.id+' · 经办人：'+(step.assignee||'未分配'));if(closed)item.notes.push('关闭订单仍有阻塞，不计当前催办');items.push(item);}
+      for(const step of row.steps?.filter(s=>s.status==='阻塞')||[]){const item=base('blocked:'+row.id+':'+step.id,step.id,'materials','blocked','步骤',step.name,[row.id],row.createdAt,'办理份建单时间');item.closedMaterial=closed;item.link=row.href;item.notes.push('步骤 #'+step.id+' · 经办人：'+(step.assignee||'未分配'));if(closed)item.notes.push('订单已结束但还有步骤是阻塞，不用催办');items.push(item);}
     }
-    addModule('materials','materials','资料与阻塞',uncertain?'unknown':'success',uncertain?'交付读取含无法判断项（可能包括时间依赖）；缺口不当0、不当违规':'' );
-  }catch{addModule('materials','materials','资料与阻塞','failed','交付事实读取失败');}
+    addModule('materials','materials','资料和卡住的步骤',uncertain?'unknown':'success',uncertain?'有些订单的资料或步骤情况看不清（可能和时间有关）；看不清的不当成 0，也不当成违规':'' );
+  }catch{addModule('materials','materials','资料和卡住的步骤','failed','资料和步骤情况没读出来');}
 
   const financeRaw=read(QUERIES.finances),financeRows=financeRaw?unique(financeRaw,'id').rows:null;
-  if(!financeRows||!orders)addModule('finance','finance','财务待核对','failed','财务记录或订单范围读取失败');
+  if(!financeRows||!orders)addModule('finance','finance','财务待核对','failed','财务记录或订单没读出来');
   else{
     let unknown=financeRaw?unique(financeRaw,'id').conflicts:0;
     for(const r of financeRows){const kind=incomeReviewState(r);if(!kind)continue;if(!orderMap.has(String(r.order_id))){unknown++;continue;}
-      const item=base('finance:'+opaque(r.id),r.id,'finance',kind==='waiting'?'finance_waiting':'finance_not_arrived','财务记录','内部收入记录 #'+opaque(r.id),[r.order_id],r.created_at,'财务记录创建时间');
+      const item=base('finance:'+opaque(r.id),r.id,'finance',kind==='waiting'?'finance_waiting':'finance_not_arrived','财务记录','收入记录 #'+opaque(r.id),[r.order_id],r.created_at,'财务记录登记时间');
       item.currency=r.currency==='CNY'||r.currency==='THB'?r.currency:'unknown';item.amountCents=validAmount(r.amount)?Math.round(r.amount*100):null;
-      if(item.currency==='unknown')item.notes.push('币种未记录或无法识别');if(item.amountCents===null)item.notes.push('金额无效，未补入金额小计');if(!item.orders.length)item.reason=orders?'所属办理份缺失或未关联':'订单关系读取失败';
-      if(!item.date)item.notes.push('记录创建时间缺失或无效');if(item.notes.length||item.reason)unknown++;items.push(item);
+      if(item.currency==='unknown')item.notes.push('币种没写或看不懂');if(item.amountCents===null)item.notes.push('金额不对，没算进合计');if(!item.orders.length)item.reason=orders?'找不到所属的办理份':'订单对应关系没读出来';
+      if(!item.date)item.notes.push('登记时间缺失或不对');if(item.notes.length||item.reason)unknown++;items.push(item);
     }
-    addModule('finance','finance','财务待核对',unknown?'unknown':'success',unknown?'金额、币种或所属关系部分无法判断；断链财务仅列数据待核对，不补入订单范围小计':'未核对不当欠款，未到账不当逾期；取消订单现存记录仍保留');
+    addModule('finance','finance','财务待核对',unknown?'unknown':'success',unknown?'有些金额、币种或所属订单看不清；找不到订单的财务记录只放在“数据待核对”里，没算进这里的合计':'没核对不代表欠款，没到账不代表逾期；客户取消的单，记录照样保留');
   }
 
-  function dataItem(key:string,id:unknown,category:'data_inconsistent'|'data_historical'|'data_unknown',title:string,orderIds:unknown[],when:unknown,notes:string[]){const item=base('data:'+key,id,'data',category,'核对项',title,orderIds,when,'对应对象内部创建时间');item.notes=notes;item.reason=item.orders.length?null:'没有可靠内部订单目标，不构造链接';items.push(item);}
+  function dataItem(key:string,id:unknown,category:'data_inconsistent'|'data_historical'|'data_unknown',title:string,orderIds:unknown[],when:unknown,notes:string[]){const item=base('data:'+key,id,'data',category,'核对项',title,orderIds,when,'相关记录的建单时间');item.notes=notes;item.reason=item.orders.length?null:'找不到确定对应的订单，所以没有链接';items.push(item);}
   let dataUnavailable=false;
   if(!orders||!financeRows||!inbox||!sales||!lines||!fulfillments||!parents||!submissions||!docs)dataUnavailable=true;
-  for(const r of orders||[])if(!date(r.created_at)||r._conflict)dataItem('order:'+opaque(r.id),r.id,'data_unknown','办理份日期或记录完整性待核对',[r.id],r.created_at,[!date(r.created_at)?'内部创建日期缺失或无效':'相同编号记录内容冲突']);
-  for(const r of financeRows||[]){const notes=[];if(!date(r.created_at))notes.push('财务记录创建日期缺失或无效');if(r.currency!=='CNY'&&r.currency!=='THB')notes.push('币种未记录或无法识别');if(!validAmount(r.amount))notes.push('金额不符合原金额规则');if(orders&&!orderMap.has(String(r.order_id)))notes.push('记录所属办理份不存在');if(notes.length)dataItem('finance:'+opaque(r.id),r.id,orders&&!orderMap.has(String(r.order_id))?'data_inconsistent':'data_unknown','财务记录数据待核对',[r.order_id],r.created_at,notes);}
-  for(const [table,label] of [[sales,'商城父交易'],[parents,'已保存来源父交易']] as const)for(const r of table||[])if(!date(r.created_at)||!['CNY','THB'].includes(text(r.currency)))dataItem('parent:'+label+':'+opaque(r.id||r.source_order_no),r.id||r.source_order_no,'data_unknown',label+'日期或币种待核对',[],r.created_at,['父记录日期或币种缺失/无法判断，不构造父详情地址']);
+  for(const r of orders||[])if(!date(r.created_at)||r._conflict)dataItem('order:'+opaque(r.id),r.id,'data_unknown','办理份日期或内容要核对',[r.id],r.created_at,[!date(r.created_at)?'建单日期缺失或不对':'同一编号的记录内容不一致']);
+  for(const r of financeRows||[]){const notes=[];if(!date(r.created_at))notes.push('财务记录登记日期缺失或不对');if(r.currency!=='CNY'&&r.currency!=='THB')notes.push('币种没写或看不懂');if(!validAmount(r.amount))notes.push('金额格式不对');if(orders&&!orderMap.has(String(r.order_id)))notes.push('记录所属的办理份不存在');if(notes.length)dataItem('finance:'+opaque(r.id),r.id,orders&&!orderMap.has(String(r.order_id))?'data_inconsistent':'data_unknown','财务记录数据待核对',[r.order_id],r.created_at,notes);}
+  for(const [table,label] of [[sales,'商城整单'],[parents,'网站同步整单']] as const)for(const r of table||[])if(!date(r.created_at)||!['CNY','THB'].includes(text(r.currency)))dataItem('parent:'+label+':'+opaque(r.id||r.source_order_no),r.id||r.source_order_no,'data_unknown',label+'日期或币种待核对',[],r.created_at,['整单的日期或币种缺失或看不清，所以没有链接']);
   if(graphKnown){
-    for(const r of classified)if(r.source==='conflict')dataItem('source:'+opaque(r.id),r.id,'data_inconsistent','同一办理份存在冲突父关系',[r.id],r.created_at,['保留原关系，不自动认领或修复']);
-    for(const r of inbox!){if(orderKey(r.internal_order_id)&&!orderMap.has(String(r.internal_order_id)))dataItem('inbox_target:'+opaque(r.id),r.id,'data_inconsistent','来源映射目标办理份不存在',[],null,['来源记录对应内部目标不存在']);
-      else if(orderKey(r.internal_order_id)&&!parents!.some(p=>p.source_order_no===r.source_order_no))dataItem('inbox_parent:'+opaque(r.id),r.id,'data_historical','历史来源映射缺父快照',[r.internal_order_id],orders!.find(o=>o.id===r.internal_order_id)?.created_at,['可能为历史已知欠缺，不声称新故障或历史发生量']);}
-    for(const r of fulfillments!){const line=lines!.find(l=>l.id===r.line_id);if(!orderMap.has(String(r.order_id))||!line||!sales!.some(s=>s.id===line.sale_id))dataItem('fulfillment:'+createHash('sha256').update(JSON.stringify([r.line_id,r.order_id,r.copy_no])).digest('hex').slice(0,16),r.order_id,'data_inconsistent','商城办理关系目标缺失',[r.order_id],null,['办理份、明细或父交易目标缺失；不自动补关系']);}
+    for(const r of classified)if(r.source==='conflict')dataItem('source:'+opaque(r.id),r.id,'data_inconsistent','同一办理份对应了几个不同的整单',[r.id],r.created_at,['系统不会自动改，原样保留，需要人工核对']);
+    for(const r of inbox!){if(orderKey(r.internal_order_id)&&!orderMap.has(String(r.internal_order_id)))dataItem('inbox_target:'+opaque(r.id),r.id,'data_inconsistent','网站订单对应的办理份不存在',[],null,['网站同步记录指向的内部订单找不到']);
+      else if(orderKey(r.internal_order_id)&&!parents!.some(p=>p.source_order_no===r.source_order_no))dataItem('inbox_parent:'+opaque(r.id),r.id,'data_historical','旧的网站同步记录缺少整单信息',[r.internal_order_id],orders!.find(o=>o.id===r.internal_order_id)?.created_at,['可能是以前就知道的老问题，不代表新出了故障']);}
+    for(const r of fulfillments!){const line=lines!.find(l=>l.id===r.line_id);if(!orderMap.has(String(r.order_id))||!line||!sales!.some(s=>s.id===line.sale_id))dataItem('fulfillment:'+createHash('sha256').update(JSON.stringify([r.line_id,r.order_id,r.copy_no])).digest('hex').slice(0,16),r.order_id,'data_inconsistent','商城订单对应关系缺了一头',[r.order_id],null,['办理份、商品明细或整单找不到；系统不会自动补上']);}
   }
   if(submissions&&docs&&orders){
-    for(const submission of new Set(submissions.map(s=>text(s.submission_id)).filter(Boolean))){const linked=submissions.filter(s=>s.submission_id===submission);const sourceIds=new Set(linked.map(s=>identifier(s.source_order_no)).filter(Boolean));if(sourceIds.size>1)dataItem('submission_source:'+opaque(submission),submission,'data_inconsistent','同一资料提交存在冲突来源关系',linked.map(s=>s.internal_order_id),null,['保留全部本地副本关系，不自动认领来源']);}
-    for(const s of submissions){if(!orderMap.has(String(s.internal_order_id))||!docs.some(d=>d.id===s.document_id&&d.order_id===s.internal_order_id))dataItem('submission:'+opaque(s.id),s.id,s.withdrawn===1?'data_historical':'data_inconsistent','本地资料副本关系待核对',[s.internal_order_id],orders.find(o=>o.id===s.internal_order_id)?.created_at,[s.withdrawn===1?'撤回后的历史副本目标不完整，不当当前违规':'有效资料副本目标缺失或不一致']);}
+    for(const submission of new Set(submissions.map(s=>text(s.submission_id)).filter(Boolean))){const linked=submissions.filter(s=>s.submission_id===submission);const sourceIds=new Set(linked.map(s=>identifier(s.source_order_no)).filter(Boolean));if(sourceIds.size>1)dataItem('submission_source:'+opaque(submission),submission,'data_inconsistent','同一次资料提交对应了几个不同的网站订单',linked.map(s=>s.internal_order_id),null,['原样保留，系统不会自动判断属于哪一单']);}
+    for(const s of submissions){if(!orderMap.has(String(s.internal_order_id))||!docs.some(d=>d.id===s.document_id&&d.order_id===s.internal_order_id))dataItem('submission:'+opaque(s.id),s.id,s.withdrawn===1?'data_historical':'data_inconsistent','资料和订单的对应关系要核对',[s.internal_order_id],orders.find(o=>o.id===s.internal_order_id)?.created_at,[s.withdrawn===1?'撤回的旧资料对应不全，不算现在的问题':'资料对应的订单或文件找不到或对不上']);}
   }
   const allDataFailed=[orders,financeRows,inbox,sales,lines,fulfillments,parents,submissions,docs].every(value=>value===null);
-  addModule('data','data','数据待核对',allDataFailed?'failed':dataUnavailable?'unknown':'success',allDataFailed?'对象读取失败，无法判断核对项数量':dataUnavailable?'部分对象读取失败，已知核对项不是完整清单':'仅记录可证不一致或完整性缺口；不统计违规率');
+  addModule('data','data','数据待核对',allDataFailed?'failed':dataUnavailable?'unknown':'success',allDataFailed?'数据没读出来，判断不了有多少要核对':dataUnavailable?'有部分数据没读出来，下面列的不是全部':'只列能确定的对不上或缺了的地方；不算违规比例');
 
   try{
     const facade={prepare:(sql:string)=>{
@@ -178,11 +178,11 @@ export function exceptions(reader:Reader,o:ExceptionOptions,now:Date=new Date())
       return {all:(...args:unknown[])=>cached.all(safeSql,...args),get:(...args:unknown[])=>cached.get(safeSql,...args)};
     }};
     const pending=bossPendingSubmissions(facade as unknown as Parameters<typeof bossPendingSubmissions>[0]);
-    for(const r of pending.items){const category=('manual_'+r.category) as ExceptionCategory;if(!(category in EXCEPTION_CATEGORIES))continue;const item=base('manual:'+r.id,r.source_id,'manual',category,'事项',EXCEPTION_CATEGORIES[category]+' #'+r.source_id,[],r.submitted_at,'原事项提交/创建时间');item.orderApplicable=false;item.link=r.href;item.notes.push(r.summary.slice(0,180),'原提交人/负责人：'+r.employee_name);items.push(item);}
-    addModule('manual_boss','manual','原老板待处理','success','沿原精确分类与链接，不与办理份相加');
-  }catch{addModule('manual_boss','manual','原老板待处理','failed','原事项读取失败');}
-  if(!cancels)addModule('manual_cancel','manual','取消申请','failed','取消申请读取失败');
-  else{for(const r of unique(cancels,'id').rows.filter(r=>r.status==='pending')){const item=base('cancel:'+opaque(r.id),r.id,'manual','cancel_pending','事项','取消申请 #'+opaque(r.id),[r.internal_order_id],r.created_at,'取消申请创建时间');if(!item.orders.length)item.reason='取消申请未关联有效办理份';items.push(item);}addModule('manual_cancel','manual','取消申请','success','仅pending申请；不提供审批或发送操作');}
+    for(const r of pending.items){const category=('manual_'+r.category) as ExceptionCategory;if(!(category in EXCEPTION_CATEGORIES))continue;const item=base('manual:'+r.id,r.source_id,'manual',category,'事项',EXCEPTION_CATEGORIES[category]+' #'+r.source_id,[],r.submitted_at,'提交时间');item.orderApplicable=false;item.link=r.href;item.notes.push(r.summary.slice(0,180),'提交人/负责人：'+r.employee_name);items.push(item);}
+    addModule('manual_boss','manual','老板待处理事项','success','按原来的分类和链接，不和办理份加在一起');
+  }catch{addModule('manual_boss','manual','老板待处理事项','failed','待处理事项没读出来');}
+  if(!cancels)addModule('manual_cancel','manual','取消申请','failed','取消申请没读出来');
+  else{for(const r of unique(cancels,'id').rows.filter(r=>r.status==='pending')){const item=base('cancel:'+opaque(r.id),r.id,'manual','cancel_pending','事项','取消申请 #'+opaque(r.id),[r.internal_order_id],r.created_at,'取消申请提交时间');if(!item.orders.length)item.reason='取消申请找不到对应的办理份';items.push(item);}addModule('manual_cancel','manual','取消申请','success','只列还没处理的申请；这里不能审批或发送');}
 
   const distinct=[...new Map(items.map(i=>[i.key,i])).values()];
   let unknownScope=0,notApplicable=0;
@@ -214,6 +214,6 @@ export function exceptions(reader:Reader,o:ExceptionOptions,now:Date=new Date())
   const matchedOrders=new Set(selected.flatMap(i=>i.matchedOrders.map(r=>r.id)));
   const relevant=modules.filter(m=>o.group==='all'||m.group===o.group);
   const status=relevant.every(m=>m.status==='failed')?'failed':relevant.some(m=>m.status!=='success')||unknownScope>0?'unknown':'success';
-  return {status,generatedAt:now.toISOString(),viewerRole:'admin' as const,selection:o,modules,groups,channels:channelInfo,categories:categoryCounts,total:status==='failed'?null:selected.length,items:selected.slice((o.page-1)*o.pageSize,o.page*o.pageSize),impactOrders:status==='failed'?null:matchedOrders.size,unlinkedItems:selected.filter(i=>!i.orders.length&&i.orderApplicable).length,unknownScope,notApplicable,scope:'内部已保存记录；不同类别可重叠，不是全域待办业务总量'};
+  return {status,generatedAt:now.toISOString(),viewerRole:'admin' as const,selection:o,modules,groups,channels:channelInfo,categories:categoryCounts,total:status==='failed'?null:selected.length,items:selected.slice((o.page-1)*o.pageSize,o.page*o.pageSize),impactOrders:status==='failed'?null:matchedOrders.size,unlinkedItems:selected.filter(i=>!i.orders.length&&i.orderApplicable).length,unknownScope,notApplicable,scope:'系统里的记录；同一件事可能出现在几个类别里，加起来不是全部待办'};
 }
 export type ExceptionSnapshot=ReturnType<typeof exceptions>;

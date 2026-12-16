@@ -1,15 +1,15 @@
 import type { Source } from './types';
 export const EXCEPTION_CATEGORIES = {
-  outbox_waiting:'本地出站待发送',outbox_retry:'本地出站曾失败待重试',outbox_unknown:'出站记录无法判断',
-  step_pending:'步骤需求未交',unsubmitted:'补件需求未提交',returned:'补件退回待重交',review:'补件待审核',
-  file_returned:'未关联需求的退回文件',file_review:'未关联需求的待审文件',material_unknown:'资料记录无法判断',blocked:'真实阻塞步骤',
+  outbox_waiting:'待发给客户网站',outbox_retry:'发客户网站失败，等重发',outbox_unknown:'发送记录情况不清楚',
+  step_pending:'步骤要的资料没交',unsubmitted:'补件客户还没交',returned:'补件被退回等重交',review:'补件等我们审核',
+  file_returned:'零散文件被退回',file_review:'零散文件等审核',material_unknown:'情况不清楚的资料',blocked:'卡住的步骤',
   finance_waiting:'收入待核对',finance_not_arrived:'收入未到账',
-  data_inconsistent:'已证数据不一致',data_historical:'历史关系待核对',data_unknown:'数据完整性无法判断',
+  data_inconsistent:'数据对不上',data_historical:'旧记录对应关系待核对',data_unknown:'数据不完整或说不清',
   manual_leave:'请假审批',manual_attendance:'考勤补签',manual_notice:'通知与规则落实',manual_report:'日报待阅',manual_meeting:'会议心得',manual_todo:'未完成待办',manual_problem:'问题验收',manual_issue:'待处理工单',cancel_pending:'取消申请待处理',
 } as const;
 export type ExceptionCategory=keyof typeof EXCEPTION_CATEGORIES;
 export type ExceptionGroup='outbox'|'materials'|'finance'|'data'|'manual';
-export const EXCEPTION_GROUPS:Record<ExceptionGroup,string>={outbox:'本地出站',materials:'资料与阻塞事实',finance:'财务待核对',data:'数据待核对',manual:'原人工事项'};
+export const EXCEPTION_GROUPS:Record<ExceptionGroup,string>={outbox:'同步给客户网站',materials:'资料和卡住的步骤',finance:'财务待核对',data:'数据待核对',manual:'老板待处理事项'};
 export type OrderRef={id:string;source:Source|'unknown';status:string;href:string};
 export type ExceptionItem={
   key:string;recordId:string;group:ExceptionGroup;category:ExceptionCategory;unit:'事件'|'需求项'|'文件'|'步骤'|'财务记录'|'核对项'|'事项';

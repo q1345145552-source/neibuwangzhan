@@ -52,7 +52,7 @@ export function delivery(reader:Reader,o:DeliveryOptions,now:Date=new Date(),all
  const stepValid=ss!==null&&ss.every(s=>typeof s.id==='number'&&typeof s.step_order==='number'&&typeof s.step_name==='string'&&STEP_STATUSES.includes(s.status as typeof STEP_STATUSES[number])&&(s.assignee===null||typeof s.assignee==='string'));
  const flowValid=typeof r.business_type_id==='number'&&(r.sub_service_type===null||typeof r.sub_service_type==='string');
  const current=stepValid&&flowValid?currentOpenSteps(Number(r.business_type_id),text(r.sub_service_type),ss!.map(s=>({...s,status:text(s.status)} as Row & {status:string}))):null;
- if(!stepValid||!flowValid)warnings.push('部分步骤数据无法判断');
+ if(!stepValid||!flowValid)warnings.push('有些步骤记录看不清，判断不了');
  if(ss?.length===0)warnings.push('未记录步骤');
  const localReq=requirements?.filter(x=>x.order_id===id)??null, req=requests?.filter(x=>x.internal_order_id===id)??null;
  const docs=documents?.filter(x=>x.order_id===id)??null,subs=submissions?.filter(x=>x.internal_order_id===id)??null;
@@ -80,11 +80,11 @@ export function delivery(reader:Reader,o:DeliveryOptions,now:Date=new Date(),all
  facts.sort((a,b)=>a.kind.localeCompare(b.kind,'en')||a.id.localeCompare(b.id,'en',{numeric:true}));
  }
  const counts=facts?Object.fromEntries(MATERIALS.map(k=>[k,facts.filter(f=>f.category===k).length])) as Record<Material,number>:null;
- if(!facts)warnings.push('资料读取失败，数量无法判断');
+ if(!facts)warnings.push('资料没读出来，不知道有几份');
  if(counts?.unknown)warnings.push('部分资料无法判断：'+counts.unknown+'条');
- if(r.source==='conflict'||!sourceKnown)warnings.push(r.source==='conflict'?'来源关系冲突，仍只计一份':'来源读取失败，无法判断');
- if(r._conflict)warnings.push('办理份记录冲突');
- if(utcMillis(r.created_at)===null)warnings.push('内部创建日期无法判断');
+ if(r.source==='conflict'||!sourceKnown)warnings.push(r.source==='conflict'?'来源对不上，仍只算一份':'来源没读出来，判断不了');
+ if(r._conflict)warnings.push('同一编号的办理份内容不一致');
+ if(utcMillis(r.created_at)===null)warnings.push('建单日期不清楚');
  if(r.responsible_person!==null&&typeof r.responsible_person!=='string')warnings.push('负责人字段缺失');
  return {id,business:text(business?.find(b=>b.id===r.business_type_id)?.name)||'业务名称未记录',source:r.source as DeliveryRow['source'],status:text(r.status)||'unknown',phase:text(r.phase),owner:text(r.responsible_person),createdAt:text(r.created_at),href:'/orders/'+encodeURIComponent(id),steps:current?ss!.map(s=>({id:String(s.id),name:text(s.step_name),status:text(s.status),assignee:text(s.assignee),current:current.some(c=>c.id===s.id)})):null,facts,counts,requirementCount:localReq&&req?localReq.length+req.length:null,warnings};
  });

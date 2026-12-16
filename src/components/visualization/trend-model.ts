@@ -19,6 +19,6 @@ export function bucketValue(bucket: TrendBucket, group: TrendGroup, selection: s
   return group === 'total' ? bucket.count : group === 'source' ? bucket.sources[selection] || 0 : bucket.statuses[selection] || 0;
 }
 export function trendDetail(bucket: TrendBucket, unit: 'orders' | 'parents', group: TrendGroup, selection: string, label: string): DetailSpec {
-  return { title: `内部创建趋势 · ${bucket.label} · ${label} · ${unit === 'orders' ? '办理份' : '父交易'}`, detail: unit, basis: 'period', from: bucket.from, end: bucket.end, ...(group === 'source' ? { source: selection } : group === 'status' ? { status: selection } : {}) };
+  return { title: `新增趋势 · ${bucket.label} · ${label} · ${unit === 'orders' ? '办理份' : '客户整单'}`, detail: unit, basis: 'period', from: bucket.from, end: bucket.end, ...(group === 'source' ? { source: selection } : group === 'status' ? { status: selection } : {}) };
 }
-export function trendScopeText(filter: Filter) { return `${filter.from} 至 ${filter.end}（含结束日）· 曼谷内部创建 / 接收日期`; }
+export function trendScopeText(filter: Filter) { return `${filter.from} 至 ${filter.end}（含结束日）· 按曼谷时间的建单日期`; }

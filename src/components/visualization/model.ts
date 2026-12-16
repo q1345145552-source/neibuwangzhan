@@ -14,10 +14,20 @@ export interface Snapshot {
   };
   details: ModuleResult<{ items: Row[]; total: number; page: number; pageSize: number }>;
 }
-export const sources: Record<string, string> = { all: '全部内部来源', local: '手工 / 本地未标来源', commerce: '内部商城', saved_source: '内部已保存来源', conflict: '来源关联冲突' };
+export const STATE_TEXT = {
+  loading: '正在读取数据，请稍等…',
+  failed: '数据没读出来，所以先不显示数字（不是 0）。请点下面的按钮再读一次。',
+  forbidden: '你的账号没有查看这一页的权限。',
+  empty: '读取成功，当前条件下没有记录。',
+  login: '还没登录或登录已过期，请重新登录。',
+  query: '筛选条件不对，请检查日期和选项后再点“应用筛选”。',
+  dirty: '筛选条件改了还没生效，请点“应用筛选”。旧结果先不显示。',
+  partial: '有部分数据不完整，下面只算了能确定的部分，不是全部。',
+} as const;
+export const sources: Record<string, string> = { all: '全部来源', local: '内部手工建的单', commerce: '商城下的单', saved_source: '网站同步来的单', conflict: '来源对不上' };
 export const categories: Record<string, string> = { leave: '请假审批', attendance: '考勤补签', notice: '通知 / 规则落实', report: '日报待阅', meeting: '会议心得', todo: '未完成待办', problem: '问题验收', issue: '待处理工单' };
 export const phases: Record<string, string> = { discovery: '发现', completed_discovery: '发现完成', contract: '签约', completed_contract: '签约完成', incubation: '孵化', completed_incubation: '孵化完成' };
-export const gapNames: Record<string, string> = { READ_FAILED: '读取失败', CREATED_AT_UNKNOWN: '内部创建日期缺失或无效', CONFIRMATION_UNAVAILABLE: '待确认信息未能读取', CONFLICTING_ORDER_ID: '办理记录内容冲突', BROKEN_RELATION: '关联记录缺失', SOURCE_CONFLICT: '来源关联冲突', CONFLICTING_FINANCE_ID: '财务记录内容冲突', MONEY_UNKNOWN: '币种未记录或金额无效', FINANCE_ORDER_MISSING: '财务记录缺少所属订单', BILLING_UNKNOWN: '商城账本信息不完整', MAPPED_INCOME_DIFFERS_FROM_PAID: '商城账本与到账收入的记录口径有差异' };
+export const gapNames: Record<string, string> = { READ_FAILED: '没读出来', CREATED_AT_UNKNOWN: '建单日期缺失或不对', CONFIRMATION_UNAVAILABLE: '待确认情况没读出来', CONFLICTING_ORDER_ID: '同一编号的订单内容不一致', BROKEN_RELATION: '对应的记录找不到了', SOURCE_CONFLICT: '来源对不上', CONFLICTING_FINANCE_ID: '同一编号的财务记录内容不一致', MONEY_UNKNOWN: '币种没写或金额不对', FINANCE_ORDER_MISSING: '财务记录找不到所属订单', BILLING_UNKNOWN: '商城账本信息不完整', MAPPED_INCOME_DIFFERS_FROM_PAID: '商城账本和登记到账的收入对不上' };
 export const gapText = (gaps: Gap[]) => gaps.map(g => `${gapNames[g.code] || '部分信息待核对'}：${g.count}项`).join('；');
 export function nextDay(day: string) { const ms = Date.parse(day + 'T00:00:00Z'); return Number.isFinite(ms) ? new Date(ms + 86400000).toISOString().slice(0, 10) : ''; }
 export function initialFilter(): Filter { const today = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10); return { from: today.slice(0, 7) + '-01', end: today, source: 'all' }; }
@@ -30,6 +40,6 @@ export function displayTime(value: unknown) {
   if (typeof value !== 'string') return '未记录';
   const raw = /Z$|[+-]\d\d:\d\d$/.test(value) ? value : value.replace(' ', 'T') + 'Z';
   const date = new Date(raw);
-  return Number.isNaN(date.getTime()) ? '未记录 / 日期无效' : new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Bangkok', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(date);
+  return Number.isNaN(date.getTime()) ? '没记录或日期不对' : new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Bangkok', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(date);
 }
 export function decimal(value: unknown, minor = true) { return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? (minor ? value / 100 : value).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '金额无法判断'; }
