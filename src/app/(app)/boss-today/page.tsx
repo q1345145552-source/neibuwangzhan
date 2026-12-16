@@ -19,16 +19,49 @@ function md(date: string) {
   return `${m}月${d}日`;
 }
 
-function Section({ step, title, hint, count, danger = false, children }: { step: number; title: string; hint: string; count: number; danger?: boolean; children: React.ReactNode }) {
-  return <section aria-labelledby={`boss-today-${step}`} className={`min-w-0 rounded-xl border ${danger ? "border-[var(--destructive)]" : "border-[var(--border)]"} bg-[var(--card)]`}>
-    <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-[var(--border)] p-4">
+// 文字向正文色混合：浅色模式更沉稳，深色模式更明亮（与「我的今日」同一写法）。
+const readableColor = (color: string) => `color-mix(in oklch, ${color} 75%, var(--foreground))`;
+const DANGER_TEXT = readableColor("var(--destructive)");
+const DANGER_TINT = "color-mix(in oklch, var(--destructive) 9%, var(--card))";
+
+type SummaryKey = "escalations" | "decisions" | "stuck" | "staff" | "recurring" | "problems" | "completed" | "misses";
+const sectionId = (key: SummaryKey) => `boss-section-${key}`;
+
+function CountBadge({ count, danger = false, unit = "件" }: { count: number; danger?: boolean; unit?: string }) {
+  return <span data-section-count={count} className={`rounded-full px-2 py-0.5 text-xs tabular-nums ${danger ? "bg-[var(--destructive)] text-[var(--destructive-foreground)]" : count ? "bg-[var(--warning)]/15 text-[var(--foreground)]" : "bg-[var(--success)]/15"}`} style={!danger && !count ? { color: readableColor("var(--success)") } : undefined}>{count ? `${count} ${unit}` : "没有"}</span>;
+}
+
+// 件数为零时整块收成一行：只留序号、标题和「没有」。原来的空态说明留给读屏软件。
+function Section({ step, anchor, title, hint, count, danger = false, empty, children }: { step: number; anchor: SummaryKey; title: string; hint: string; count: number; danger?: boolean; empty?: string; children: React.ReactNode }) {
+  const collapsed = count === 0;
+  return <section id={sectionId(anchor)} data-boss-section={anchor} data-collapsed={collapsed ? "" : undefined} aria-labelledby={`boss-today-${step}`} className={`min-w-0 scroll-mt-20 overflow-hidden rounded-xl border lg:scroll-mt-6 ${danger ? "border-[var(--destructive)]" : "border-[var(--border)]"} bg-[var(--card)]`}>
+    <header className={`flex flex-wrap items-baseline gap-x-3 gap-y-1 ${collapsed ? "px-4 py-3" : "border-b border-[var(--border)] p-4"}`} style={danger ? { backgroundColor: DANGER_TINT } : undefined}>
       <span className="text-xs font-semibold tabular-nums text-[var(--muted-foreground)]">{step}</span>
-      <h2 id={`boss-today-${step}`} className={`text-base font-semibold ${danger ? "text-[var(--destructive)]" : ""}`}>{title}</h2>
-      <span className={`rounded-full px-2 py-0.5 text-xs tabular-nums ${danger ? "bg-[var(--destructive)] text-[var(--destructive-foreground)]" : count ? "bg-[var(--warning)]/15 text-[var(--foreground)]" : "bg-[var(--success)]/15 text-[var(--success)]"}`}>{count ? `${count} 件` : "没有"}</span>
-      <p className="w-full text-xs text-[var(--muted-foreground)]">{hint}</p>
+      <h2 id={`boss-today-${step}`} className="text-base font-semibold" style={danger ? { color: DANGER_TEXT } : undefined}>{title}</h2>
+      <CountBadge count={count} danger={danger} />
+      {collapsed ? empty && <span className="sr-only">{empty}</span> : <p className="w-full text-xs text-[var(--muted-foreground)]">{hint}</p>}
     </header>
-    <div className="p-3">{children}</div>
+    {!collapsed && <div className="p-3">{children}</div>}
   </section>;
+}
+
+function SummaryNav({ items }: { items: { key: SummaryKey; label: string; count: number; danger?: boolean }[] }) {
+  return <nav data-boss-summary-nav aria-label="今天要处理的事" className="grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-4">
+    {items.map(({ key, label, count, danger }) => {
+      const red = danger && count > 0;
+      const color = red ? "var(--destructive)" : count ? "var(--warning)" : "var(--muted-foreground)";
+      const body = <>
+        <span data-summary-number className="block text-2xl font-semibold leading-none tabular-nums sm:text-3xl" style={{ color: count ? readableColor(color) : undefined }}>{count}</span>
+        <span className="mt-2 block text-xs leading-5 text-[var(--foreground)] sm:text-sm">{label}</span>
+      </>;
+      const className = `block min-w-0 rounded-lg border border-t-3 bg-[var(--card)] px-3 py-3 [overflow-wrap:anywhere] ${red ? "border-[var(--destructive)]" : "border-[var(--border)]"}`;
+      const style = { borderTopColor: count ? color : undefined, backgroundColor: red ? DANGER_TINT : undefined };
+      return count ? <a key={key} data-boss-summary={key} data-danger={red ? "" : undefined} href={`#${sectionId(key)}`} aria-label={`${label} ${count}`} style={style}
+        className={`${className} hover:bg-[var(--muted)] focus-visible:outline-2 focus-visible:outline-[var(--primary)] active:bg-[var(--muted)]`}
+        onClick={event => { event.preventDefault(); document.getElementById(sectionId(key))?.scrollIntoView({ block: "start", behavior: "instant" }); }}>{body}</a>
+        : <span key={key} data-boss-summary={key} aria-disabled="true" style={style} className={`${className} text-[var(--muted-foreground)] opacity-45`}>{body}</span>;
+    })}
+  </nav>;
 }
 
 function Empty({ text }: { text: string }) {
@@ -46,6 +79,31 @@ function MoreToggle({ total, open, onToggle }: { total: number; open: boolean; o
   return <Button type="button" variant="ghost" size="sm" onClick={onToggle} className="mt-1 w-full">{open ? "收起" : `展开全部 ${total} 件`}</Button>;
 }
 
+const STAFF_COUNTS = [["escalated", "超时没人管"], ["overdue", "已经超时"], ["must_do", "今天必须做"], ["followed", "老板盯着"], ["other_steps", "手上其他步骤"]] as const;
+
+function StaffRow({ employee }: { employee: BossToday["staff_today"][number] }) {
+  return <li data-employee-id={employee.employee_id}>
+    <Link href={`/my-today?employee_id=${employee.employee_id}`} prefetch={false} className="flex min-h-14 min-w-0 items-center gap-3 rounded px-2 py-3 text-sm hover:bg-[var(--muted)] focus-visible:outline-2 focus-visible:outline-[var(--primary)] active:bg-[var(--muted)]">
+      <span className="min-w-0 flex-1 space-y-2">
+        <span className="block font-medium">{employee.name}</span>
+        <span className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-[var(--muted-foreground)] sm:grid-cols-5">
+          {STAFF_COUNTS.map(([key, label]) => <span key={key}>{label} <b data-staff-count={key} className="tabular-nums text-[var(--foreground)]" style={(key === "escalated" || key === "overdue") && employee[key] > 0 ? { color: DANGER_TEXT } : undefined}>{employee[key]}</b> 件</span>)}
+        </span>
+        {employee.overdue + employee.must_do + employee.followed + employee.other_steps === 0 && <span data-staff-empty className="block text-xs text-[var(--muted-foreground)]">没有欠着的事</span>}
+      </span>
+      <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-[var(--muted-foreground)]" />
+    </Link>
+  </li>;
+}
+
+// 没有欠着事的员工收成一行，点开才列名单。
+function IdleToggle({ count, open, onToggle, inline = false }: { count: number; open: boolean; onToggle: () => void; inline?: boolean }) {
+  return <Button type="button" variant="ghost" size="sm" data-staff-idle-toggle aria-expanded={open} aria-controls="staff-idle-list" onClick={onToggle}
+    className={`h-auto min-h-9 max-w-full whitespace-normal text-left text-[var(--muted-foreground)] ${inline ? "ml-auto" : "w-full justify-start"}`}>
+    <ChevronRight aria-hidden="true" className={`size-4 shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />还有 {count} 人没有欠着的事{open ? "" : "，点开看"}
+  </Button>;
+}
+
 export default function BossTodayPage() {
   const { user } = useAuth();
   const [data, setData] = useState<BossToday | null>(null);
@@ -58,6 +116,7 @@ export default function BossTodayPage() {
   const [zh, setZh] = useState<Record<number, string>>({});
   const [zhFailed, setZhFailed] = useState<Record<number, true>>({});
   const [confirming, setConfirming] = useState(false);
+  const [showIdleStaff, setShowIdleStaff] = useState(false);
   const translating = useRef(new Set<number>());
 
   // 员工用泰文写的问题，自动翻成中文（译文缓存在日报上，下次不再翻）
@@ -149,7 +208,10 @@ export default function BossTodayPage() {
   const leftCount = data?.stuck_orders.filter(o => o.assignee_left).length ?? 0;
   const stuckTotal = (data?.stuck_orders.length ?? 0) + (data?.stuck_issues.length ?? 0);
   const escalationOffset = data?.escalations.length ? 1 : 0;
-  const owingStaff = data?.staff_today.filter(e => e.overdue + e.must_do + e.followed + e.other_steps > 0).length ?? 0;
+  const owes = (e: BossToday["staff_today"][number]) => e.overdue + e.must_do + e.followed + e.other_steps > 0;
+  const owingList = data?.staff_today.filter(owes) ?? [];
+  const idleList = data?.staff_today.filter(e => !owes(e)) ?? [];
+  const owingStaff = owingList.length;
   const total = data ? data.escalations.length + data.decisions.length + stuckTotal + data.raised_problems.length + data.completed_todos.length + data.misses.length : 0;
 
   // contain:inline-size —— 单行截断的长文字（订单步骤名等）不能反过来撑宽整个主区域
@@ -169,21 +231,31 @@ export default function BossTodayPage() {
     {notice && <p role="status" className="rounded-lg border border-[var(--border)] bg-[var(--muted)] p-3 text-sm">{notice}</p>}
 
     {data && <>
-      {data.escalations.length > 0 && <Section step={1} title="超时没人管" danger hint="步骤超时后，又满 3 个工作日没有动静；有更新、开始/完成步骤或本步骤新备注后重新计时。" count={data.escalations.length}>
+      <SummaryNav items={[
+        { key: "escalations", label: "超时没人管", count: data.escalations.length, danger: true },
+        { key: "decisions", label: "等你拍板", count: data.decisions.length },
+        { key: "stuck", label: "卡住的事", count: stuckTotal },
+        { key: "staff", label: "谁欠着什么", count: owingStaff },
+        { key: "recurring", label: "固定任务没做", count: data.recurring_misses.total },
+        { key: "problems", label: "员工提的问题", count: data.raised_problems.length },
+        { key: "completed", label: "员工办完了你派的事", count: data.completed_todos.length },
+        { key: "misses", label: "谁没做到", count: data.misses.length },
+      ]} />
+      {data.escalations.length > 0 && <Section step={1} anchor="escalations" title="超时没人管" danger hint="步骤超时后，又满 3 个工作日没有动静；有更新、开始/完成步骤或本步骤新备注后重新计时。" count={data.escalations.length}>
         <ul className="divide-y divide-[var(--border)]">
           {data.escalations.map(item => <li key={item.step_id}>
             <Link href={item.href} prefetch={false} className="flex min-h-14 min-w-0 items-center gap-3 rounded px-2 py-3 text-sm hover:bg-[var(--muted)] focus-visible:outline-2 focus-visible:outline-[var(--primary)] active:bg-[var(--muted)]">
               <span className="min-w-0 flex-1 space-y-1">
                 <span className="block font-medium">{item.business || "未分类"} · {item.customer} · {item.step}</span>
                 <span className="block text-[var(--muted-foreground)]">{item.assignee}{item.nobody && item.assignee !== "没人接手" ? " · 没人接手" : ""}</span>
-                <span className="block font-medium tabular-nums text-[var(--destructive)]">已超时 {item.overdue_days} 个工作日 · {item.idle_days} 个工作日没动</span>
+                <span className="block font-medium tabular-nums" style={{ color: DANGER_TEXT }}>已超时 {item.overdue_days} 个工作日 · {item.idle_days} 个工作日没动</span>
               </span>
               <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-[var(--destructive)]" />
             </Link>
           </li>)}
         </ul>
       </Section>}
-      <Section step={1 + escalationOffset} title="等你拍板" hint="请假、补签、问题验收、规则落实、会议心得。点开批完，回到这页会自动刷新。" count={data.decisions.length}>
+      <Section step={1 + escalationOffset} anchor="decisions" empty="没有要你批的。" title="等你拍板" hint="请假、补签、问题验收、规则落实、会议心得。点开批完，回到这页会自动刷新。" count={data.decisions.length}>
         {data.decisions.length ? <ul className="divide-y divide-[var(--border)]">
           {data.decisions.map(item => <li key={item.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 py-2">
             <span className="rounded bg-[var(--muted)] px-1.5 py-0.5 text-xs">{item.category_label}</span>
@@ -194,7 +266,7 @@ export default function BossTodayPage() {
         </ul> : <Empty text="没有要你批的。" />}
       </Section>
 
-      <Section step={2 + escalationOffset} title="卡住的事" hint={`订单当前这一步超过 ${STUCK_DAYS} 天没动静、标了卡住、步骤办完 ${DONE_NOT_CLOSED_DAYS} 天还没结单，或者工单 3 天以上还没解决。负责人已离职的排在前面，需要你换人。`} count={stuckTotal}>
+      <Section step={2 + escalationOffset} anchor="stuck" empty="订单都在正常推进。" title="卡住的事" hint={`订单当前这一步超过 ${STUCK_DAYS} 天没动静、标了卡住、步骤办完 ${DONE_NOT_CLOSED_DAYS} 天还没结单，或者工单 3 天以上还没解决。负责人已离职的排在前面，需要你换人。`} count={stuckTotal}>
         {leftCount > 0 && <p className="mb-2 rounded-md bg-[var(--destructive)]/10 px-3 py-2 text-sm text-[var(--destructive)]">有 {leftCount} 个订单的负责人已经离职或没人负责，不换人就永远不会动。</p>}
         {data.stuck_orders.length ? <>
           <ul className="divide-y divide-[var(--border)]">
@@ -226,33 +298,26 @@ export default function BossTodayPage() {
         </>}
       </Section>
 
-      <section data-staff-today aria-labelledby="staff-today-heading" className="min-w-0 rounded-xl border border-[var(--border)] bg-[var(--card)] [overflow-wrap:anywhere]">
-        <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-[var(--border)] p-4">
+      <section id={sectionId("staff")} data-staff-today data-boss-section="staff" data-collapsed={owingStaff ? undefined : ""} aria-labelledby="staff-today-heading" className="min-w-0 scroll-mt-20 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] [overflow-wrap:anywhere] lg:scroll-mt-6">
+        <header className={`flex flex-wrap items-baseline gap-x-3 gap-y-1 ${owingStaff ? "border-b border-[var(--border)] p-4" : "px-4 py-3"}`}>
           <span className="text-xs font-semibold tabular-nums text-[var(--muted-foreground)]">{3 + escalationOffset}</span>
           <h2 id="staff-today-heading" className="text-base font-semibold">谁欠着什么</h2>
-          <span className={`rounded-full px-2 py-0.5 text-xs tabular-nums ${owingStaff ? "bg-[var(--warning)]/15 text-[var(--foreground)]" : "bg-[var(--success)]/15 text-[var(--success)]"}`}>{owingStaff ? `${owingStaff} 人有欠` : "没有"}</span>
-          <p className="w-full text-xs text-[var(--muted-foreground)]">点员工，查看他的今日。</p>
+          <CountBadge count={owingStaff} unit="人有欠" />
+          {owingStaff ? <p className="w-full text-xs text-[var(--muted-foreground)]">点员工，查看他的今日。</p>
+            : data.staff_today.length ? <IdleToggle count={idleList.length} open={showIdleStaff} onToggle={() => setShowIdleStaff(v => !v)} inline />
+            : <span className="text-xs text-[var(--muted-foreground)]">没有在岗员工</span>}
         </header>
-        <div className="p-3">
-          {data.staff_today.length ? <ul className="divide-y divide-[var(--border)]">
-            {data.staff_today.map(employee => <li key={employee.employee_id} data-employee-id={employee.employee_id}>
-              <Link href={`/my-today?employee_id=${employee.employee_id}`} prefetch={false} className="flex min-h-14 min-w-0 items-center gap-3 rounded px-2 py-3 text-sm hover:bg-[var(--muted)] focus-visible:outline-2 focus-visible:outline-[var(--primary)] active:bg-[var(--muted)]">
-                <span className="min-w-0 flex-1 space-y-2">
-                  <span className="block font-medium">{employee.name}</span>
-                  <span className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-[var(--muted-foreground)] sm:grid-cols-5">
-                    {([["escalated", "超时没人管"], ["overdue", "已经超时"], ["must_do", "今天必须做"], ["followed", "老板盯着"], ["other_steps", "手上其他步骤"]] as const).map(([key, label]) => <span key={key}>{label} <b data-staff-count={key} className={`tabular-nums ${(key === "escalated" || key === "overdue") && employee[key] > 0 ? "text-[var(--destructive)]" : "text-[var(--foreground)]"}`}>{employee[key]}</b> 件</span>)}
-                  </span>
-                  {employee.overdue + employee.must_do + employee.followed + employee.other_steps === 0 && <span data-staff-empty className="block text-xs text-[var(--muted-foreground)]">没有欠着的事</span>}
-                </span>
-                <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-[var(--muted-foreground)]" />
-              </Link>
-            </li>)}
-          </ul> : <Empty text="没有在岗员工" />}
-        </div>
+        {owingStaff > 0 && <div className="p-3">
+          <ul className="divide-y divide-[var(--border)]">{owingList.map(employee => <StaffRow key={employee.employee_id} employee={employee} />)}</ul>
+          {idleList.length > 0 && <div className="mt-1 border-t border-[var(--border)] pt-2"><IdleToggle count={idleList.length} open={showIdleStaff} onToggle={() => setShowIdleStaff(v => !v)} /></div>}
+        </div>}
+        {idleList.length > 0 && <ul id="staff-idle-list" data-staff-idle-list hidden={!showIdleStaff} className={`divide-y divide-[var(--border)] px-3 pb-3 ${owingStaff ? "" : "border-t border-[var(--border)] pt-1"}`}>
+          {idleList.map(employee => <StaffRow key={employee.employee_id} employee={employee} />)}
+        </ul>}
       </section>
 
       <div data-recurring-misses className="min-w-0 [overflow-wrap:anywhere]">
-        <Section step={4 + escalationOffset} title="固定任务没做" hint={`上一个工作日（${md(data.recurring_misses.date)}），只列当天轮到且没做的在岗员工。`} count={data.recurring_misses.total}>
+        <Section step={4 + escalationOffset} anchor="recurring" empty={data.recurring_misses.has_tasks ? "上一个工作日都做了" : "还没有设固定任务"} title="固定任务没做" hint={`上一个工作日（${md(data.recurring_misses.date)}），只列当天轮到且没做的在岗员工。`} count={data.recurring_misses.total}>
           {!data.recurring_misses.has_tasks ? <Empty text="还没有设固定任务" /> : data.recurring_misses.people.length ? <ul className="divide-y divide-[var(--border)]">
             {data.recurring_misses.people.map(person => <li key={person.employee_id} data-recurring-miss-employee={person.employee_id} className="flex min-w-0 flex-wrap gap-x-3 gap-y-1 px-1 py-2 text-sm">
               <span className="font-medium">{person.name}</span><span className="min-w-0 flex-1">{person.tasks.map(task => task.content).join("、")}</span>
@@ -261,7 +326,7 @@ export default function BossTodayPage() {
         </Section>
       </div>
 
-      <Section step={5 + escalationOffset} title="员工提的问题" hint="近 7 天日报里「遇到的问题」写了实际内容、你还没看过的。回一句，员工就知道你在看。" count={data.raised_problems.length}>
+      <Section step={5 + escalationOffset} anchor="problems" empty="最近没人提问题。" title="员工提的问题" hint="近 7 天日报里「遇到的问题」写了实际内容、你还没看过的。回一句，员工就知道你在看。" count={data.raised_problems.length}>
         {data.raised_problems.length ? <ul className="space-y-2">
           {data.raised_problems.map(p => <li key={p.report_id} className="rounded-lg border border-[var(--border)] p-3">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -279,7 +344,7 @@ export default function BossTodayPage() {
         </ul> : <Empty text="最近没人提问题。" />}
       </Section>
 
-      <Section step={6 + escalationOffset} title="员工办完了你派的事" hint={`近 ${COMPLETED_TODO_DAYS} 天员工标了完成、还没确认的待办。扫一眼，没问题就确认；没做好的点开改回未完成。`} count={data.completed_todos.length}>
+      <Section step={6 + escalationOffset} anchor="completed" empty="没有等你确认的。" title="员工办完了你派的事" hint={`近 ${COMPLETED_TODO_DAYS} 天员工标了完成、还没确认的待办。扫一眼，没问题就确认；没做好的点开改回未完成。`} count={data.completed_todos.length}>
         {data.completed_todos.length ? <>
           <ul className="divide-y divide-[var(--border)]">
             {data.completed_todos.map(t => <li key={t.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 py-2">
@@ -296,7 +361,7 @@ export default function BossTodayPage() {
         </> : <Empty text="没有等你确认的。" />}
       </Section>
 
-      <Section step={7 + escalationOffset} title={`${md(data.last_workday)}谁没做到`} hint="只算该上班、没请假的员工。系统已经自动给他们派了补交日报的待办；连续 3 天以上的才需要你找他聊。" count={data.misses.length}>
+      <Section step={7 + escalationOffset} anchor="misses" empty="都做到了。" title={`${md(data.last_workday)}谁没做到`} hint="只算该上班、没请假的员工。系统已经自动给他们派了补交日报的待办；连续 3 天以上的才需要你找他聊。" count={data.misses.length}>
         {data.misses.length ? <ul className="divide-y divide-[var(--border)]">
           {data.misses.map(m => <li key={m.name} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 py-2">
             <span className="w-20 text-sm font-medium">{m.name}</span>
