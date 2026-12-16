@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 /* eslint-disable @typescript-eslint/no-require-imports -- 纯 Node 脚本（CommonJS）。 */
-// 一键检查：类型检查 → 生产编译 → 全部非界面测试（scripts/test-*.cjs，不含 *-ui.cjs）。
+// 一键检查：接口登录校验 → 类型检查 → 生产编译 → 全部非界面测试（scripts/test-*.cjs，不含 *-ui.cjs）。
 // 用法：
-//   npm run check          完整（类型检查 + 生产编译 + 测试）
-//   npm run check:fast     快速（只跑测试，跳过类型检查和生产编译）
+//   npm run check          完整（接口登录校验 + 类型检查 + 生产编译 + 测试）
+//   npm run check:fast     快速（接口登录校验 + 测试，跳过类型检查和生产编译）
+// 接口登录校验：scripts/check-api-auth.cjs，放行名单 scripts/api-auth-allowlist.txt；有不在名单又没登录校验的接口入口 → 失败。
 // 可选（默认不用）：
 //   CHECK_KNOWN_FAILURES=<文件>      换一份已知失败名单（默认 scripts/check-known-failures.txt）
 //   CHECK_EXTRA_TEST_DIRS=<目录[:目录]>  额外加入这些目录里的 test-*.cjs
@@ -13,7 +14,7 @@
 // 跳过：测试自己发现缺外部软件/服务时打印以 "SKIP:" 开头的一行并以 0 退出，这里记为「跳过」单独列出原因，不算失败。
 // 隔离编译：源码里写了 ISOLATED_COMPILED_ROOT_REQUIRED 的测试（visualization round3～9），先用
 //   scripts/build-isolated-compiled-root.cjs 在 /private/tmp 下编译一份 src，再把那个目录作为第一个参数传给测试。
-// 退出码：有新弄坏的测试、或类型检查/编译没过 → 1；否则 0。
+// 退出码：有新弄坏的测试、或接口登录校验/类型检查/编译没过 → 1；否则 0。
 'use strict';
 const fs = require('node:fs');
 const os = require('node:os');
@@ -112,8 +113,27 @@ const fmtSec = (s) => (s >= 60 ? `${Math.floor(s / 60)}分${Math.round(s % 60)}�
 
 (async () => {
   const t0 = Date.now();
-  console.log(`一键检查（${fast ? '快速模式：只跑测试' : '完整模式'}），node：${nodeBin}`);
+  console.log(`一键检查（${fast ? '快速模式：接口登录校验 + 测试' : '完整模式'}），node：${nodeBin}`);
   const steps = []; // { name, ok, note }
+
+  // 0. 接口登录校验（很快，快速模式也跑）
+  {
+    process.stdout.write('\n[接口登录校验] check-api-auth … ');
+    const r = await run(nodeBin, [path.join(root, 'scripts/check-api-auth.cjs')], { timeoutMs: 5 * 60 * 1000, logFile: path.join(tmpRoot, 'api-auth.log') });
+    const ok = !r.timedOut && !r.error && r.code === 0;
+    console.log(`${ok ? '通过' : '没通过'}（${fmtSec(r.seconds)}）`);
+    const lines = r.output.split('\n');
+    // 通过时只打印四行统计；没通过时打印统计和问题清单（放行名单明细太长，略去）
+    const head = lines.filter((l) => /^(接口登录校验检查|  有登录校验|  放行名单：|  有问题：)/.test(l));
+    if (head.length) console.log(head.map((l) => '      | ' + l.trim()).join('\n'));
+    if (!ok) {
+      const cut = lines.findIndex((l) => l.startsWith('放行名单里的入口'));
+      const body = lines.slice(head.length ? lines.indexOf(head[head.length - 1]) + 1 : 0, cut >= 0 ? cut : undefined).filter((l) => l.trim());
+      console.log(body.length ? body.map((l) => '      | ' + l).join('\n') : tail(r.output || String(r.error || '超时'), 30));
+    }
+    const problemLine = head.find((l) => l.includes('有问题：'));
+    steps.push({ name: '接口登录校验', ok, note: ok ? '' : (problemLine ? problemLine.trim() : (r.code === 2 ? '检查工具自身出错' : `退出码 ${r.code}`)) });
+  }
 
   // 1. 类型检查
   if (fast) {
@@ -229,7 +249,7 @@ const fmtSec = (s) => (s >= 60 ? `${Math.floor(s / 60)}分${Math.round(s % 60)}�
   const ok = stepFail.length === 0 && newFail.length === 0;
   console.log(`\n结果：${ok ? '通过' : '失败'}`
     + (stepFail.length ? `（${stepFail.map((s) => s.name).join('、')}没通过）` : ''));
-  console.log(`总计 ${total} 项：通过 ${passed}，跳过 ${skippedOnes.length}，没通过 ${total - passed - skippedOnes.length}（老毛病 ${oldFail.length}，新弄坏 ${newFail.length}${stepFail.length ? `，类型检查/编译 ${stepFail.length}` : ''}）`
+  console.log(`总计 ${total} 项：通过 ${passed}，跳过 ${skippedOnes.length}，没通过 ${total - passed - skippedOnes.length}（老毛病 ${oldFail.length}，新弄坏 ${newFail.length}${stepFail.length ? `，接口登录校验/类型检查/编译 ${stepFail.length}` : ''}）`
     + `${steps.some((s) => s.ok === null) ? '，跳过 ' + steps.filter((s) => s.ok === null).map((s) => s.name).join('、') : ''}，用时 ${fmtSec((Date.now() - t0) / 1000)}`);
   cleanup();
   process.exit(ok ? 0 : 1);

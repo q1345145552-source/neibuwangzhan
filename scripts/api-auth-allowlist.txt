@@ -1,0 +1,29 @@
+# 接口登录校验放行名单（scripts/check-api-auth.cjs 读取）
+# 这里只列「本来就该不登录也能访问」的接口入口。一行一个：/api/路径 方法 # 原因
+# 必须按入口方法逐个列，不支持整文件放行；没写原因、入口已不存在、重复都会让检查失败。
+# 放行不等于不校验：检查会列出每个放行入口自己的凭证（同步通道凭证/LINE 签名/账号密码比对），找不到凭证的会单独提醒。
+
+# 登录：还没有登录状态，凭账号密码换 token
+/api/auth/login POST # 员工/客户登录入口，此时还没有 token；自己用 bcrypt 比对账号密码
+/api/external/login POST # 客户站（外部系统）的客户登录入口，此时还没有 token；自己用 bcrypt 比对账号密码，只发客户角色 token
+/api/external/login OPTIONS # 浏览器跨域预检，只回 CORS 头，不读不写任何数据
+/api/external/orders OPTIONS # 浏览器跨域预检，只回 CORS 头，不读不写任何数据；同文件的 GET 仍要客户 token
+/api/external/orders/[id] OPTIONS # 浏览器跨域预检，只回 CORS 头，不读不写任何数据；同文件的 GET 仍要客户 token
+
+# LINE 回调：LINE 平台服务器来调，没有登录状态
+/api/external/line/webhook POST # LINE Messaging API 回调，LINE 平台不会带登录 token；靠 X-Line-Signature 验签
+
+# 客户站同步通道：客户站服务端用服务密钥（SYNC_SECRET）调用，不是人登录
+/api/sync/orders POST # 客户站把成交订单推进来，服务间调用；校验同步通道凭证
+/api/sync/documents POST # 客户站按单送来客户资料清单，服务间调用；校验同步通道凭证
+/api/sync/cancel-requests POST # 客户站转来客户的取消申请，服务间调用；校验同步通道凭证
+/api/sync/cancel-unconfirmed POST # 客户站当场来问未确认单能否直接取消，服务间调用；校验同步通道凭证
+/api/sync/step-ratings POST # 客户站送来客户给每一步的评分，服务间调用；校验同步通道凭证
+/api/sync/agent-orders GET # 客户站代理端来取代理名下的单和返点，服务间调用；校验同步通道凭证
+/api/sync/order-kit GET # 客户站来取订单资料包清单，服务间调用；校验同步通道凭证
+/api/sync/order-kit/[fileId] GET # 客户站来取资料包里的单个文件，服务间调用；校验同步通道凭证
+/api/sync/deliveries/[deliveryId]/file GET # 客户站回拉对客公开的交付文件，服务间调用；校验同步通道凭证
+
+# 公开客户反馈：发给客户的问卷链接，客户没有系统账号
+/api/client-feedback/public GET # 客户打开反馈问卷链接查看状态，客户没有账号；只靠链接里的随机 token 查 feedback_tokens，没有登录或服务凭证
+/api/client-feedback/public POST # 客户提交反馈问卷，客户没有账号；只靠链接里的随机 token 查 feedback_tokens（已提交的不能再交），没有登录或服务凭证
