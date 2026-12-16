@@ -25,6 +25,7 @@ function createHarness() {
   ].map(row => [row.id, row]));
   const logs = [], fileBytes = new Map(), uploads = new Map(), writes = [];
   const db = {
+    function() { return this; }, // 第28轮：订单文件权限会在连接上注册 SQL 函数
     transaction(fn) {
       const run = () => {
         if (beforeTransaction) { const hook = beforeTransaction; beforeTransaction = null; hook(); }
@@ -37,6 +38,10 @@ function createHarness() {
     },
     prepare(sql) { return {
       get(...args) {
+        // 第28轮：下载接口后来加了公司档案（83d2a5a）、个人文件、订单文件权限（第13轮 ec48c14）的查找；本夹具没有这几类文件，按夹具状态如实回答「没有」
+        if (sql.startsWith('SELECT 1 FROM deleted_company_archive_files') || sql.startsWith('SELECT f.archive_id,f.deleted_at') || sql.startsWith('SELECT owner_id FROM personal_files')) return undefined;
+        // 员工下载：订单文件范围（NOT EXISTS 引用了这个文件、而员工看不到的订单）。夹具里没有任何订单引用店铺截图，所以范围成立
+        if (sql.startsWith('SELECT 1 FROM (SELECT ? AS filename) file WHERE NOT EXISTS')) return { 1: 1 };
         if (sql === 'SELECT * FROM shop_fees WHERE id = ?') { if (expectLock) assert(locks > 0, 'Read authorization/status inside immediate transaction'); const row = fees.get(Number(args[0])); return row ? { ...row } : undefined; }
         throw Error('Unexpected lookup ' + sql);
       },
@@ -68,6 +73,9 @@ function createHarness() {
     fs: { existsSync: filename => fileBytes.has(fakePath(filename)), mkdirSync: fakePath, writeFileSync: (filename, bytes) => fileBytes.set(fakePath(filename), Buffer.from(bytes)), unlinkSync: filename => fileBytes.delete(fakePath(filename)) },
     'fs/promises': { mkdir: async filename => fakePath(filename), writeFile: async (filename, bytes) => fileBytes.set(fakePath(filename), Buffer.from(bytes)), unlink: async filename => fileBytes.delete(fakePath(filename)), readFile: async filename => fileBytes.get(fakePath(filename)) },
     '@/lib/client-scope': { isClientFileVisible: (id, name, filename) => uploads.get(filename)?.uploaded_by_id === id },
+    // 第28轮：上传/下载接口后来新增的依赖，用真实源码
+    '@/lib/company-archive-access': load('src/lib/company-archive-access.ts'), '@/lib/company-archives': load('src/lib/company-archives.ts'),
+    '@/lib/order-entry-access': load('src/lib/order-entry-access.ts', { 'next/server': { NextResponse }, './order-access': load('src/lib/order-access.ts', { 'next/server': { NextResponse }, './client-scope': {}, './order-list-filters': load('src/lib/order-list-filters.ts') }) }),
   };
   const routes = { list: load('src/app/api/shop-fees/route.ts', deps), item: load('src/app/api/shop-fees/[id]/route.ts', deps), upload: load('src/app/api/upload/route.ts', deps), file: load('src/app/api/files/[filename]/route.ts', deps) };
   return { fees, logs, uploads, fileBytes, writes, policy, get actor() { return actor; }, setActor(a) { actor = a; }, get dbCalls() { return dbCalls; }, beforeTransaction(fn) { beforeTransaction = fn; },

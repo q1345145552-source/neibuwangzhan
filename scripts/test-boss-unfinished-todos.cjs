@@ -19,7 +19,8 @@ function load(file, dependencies = {}) {
 }
 const types = load('src/lib/boss-submission-types.ts');
 const submissions = load('src/lib/boss-submissions.ts', { './boss-submission-types': types });
-const notices = load('src/lib/notification-types.ts', { './boss-submission-types': types });
+// 第28轮：2026-10-23（e7892fd）起 notification-types 转出 announcement-feedback 的两个函数（纯函数），白名单补上真实模块
+const notices = load('src/lib/notification-types.ts', { './boss-submission-types': types, './announcement-feedback': load('src/lib/announcement-feedback.ts') });
 const people = [{ id: 2, name: '员工甲' }, { id: 3, name: '员工乙' }];
 const todos = ['', 'work_report', 'meeting', 'notice', 'problem', ''].map((source_type, index) => ({
   id: 1001 + index, assignee: index % 2 ? '员工乙' : '员工甲', source_type,
@@ -85,14 +86,14 @@ function list() { return submissions.bossPendingSubmissions(db); }
   console.log('PASS all employee unfinished manual/system sources; completed rows excluded regardless of confirmation; completion removes and reopen restores; creation time, links, counts, read-only aggregation');
 
   submissions.publishBossSubmission(db, 'todo', 1001, '员工甲', '完成了待办「任务 0」，等待确认');
-  assert.equal(notifications.length, 2);
+  // 第28轮：2026-11-25（3ef8dcf「老板通知瘦身」）起待办完成不再逐条通知老板，集中在老板今日处理（QUIET_BOSS_CATEGORIES）。
+  // 原来断言给两位老板各发一条；现在断言不发通知、但仍记一笔提交状态（老板今日/看板靠它），标题和处理链接不变。
+  assert(submissions.QUIET_BOSS_CATEGORIES.has('todo'));
+  assert.equal(notifications.length, 0);
+  assert.equal(writes, 1, 'submission state is still recorded');
   assert.equal(types.BOSS_SUBMISSION_TYPES.todo.title, '员工完成了待办');
-  for (const notice of notifications) {
-    assert.equal(notice.title, '员工完成了待办');
-    assert.equal(notice.related_id, 'todo:1001');
-    assert.equal(notices.bossSubmissionNoticeHref(notice), '/todos?todo=1001');
-  }
-  console.log('PASS original completion notification title, recipients, source ID and processing link unchanged');
+  assert.equal(notices.bossSubmissionNoticeHref({ type: '', related_type: 'boss_submission', title: '员工完成了待办', related_id: 'todo:1001' }), '/todos?todo=1001');
+  console.log('PASS todo completion is quiet for bosses (no notification) but still records submission state; title and processing link unchanged');
 
   let auth = null, dbCalls = 0;
   const route = load('src/app/api/boss-supervision/pending/route.ts', {

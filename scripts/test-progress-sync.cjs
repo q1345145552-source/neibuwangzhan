@@ -18,18 +18,28 @@ const files = {
   scope: 'src/lib/client-scope.ts',
   view: 'src/lib/client-view.ts',
   authCapability: 'src/lib/auth.ts',
+  // 第28轮：路由和 progress-sync 后来新增的纯逻辑依赖，直接用真实源码
+  stepStatus: 'src/lib/step-status.ts',
+  orderConfirm: 'src/lib/order-confirm.ts',
+  orderAccess: 'src/lib/order-access.ts',
+  ownerNames: 'src/lib/order-list-filters.ts',
 };
 let serial = 0;
 const passed = [];
 function makeDb() {
   const db = new Database(path.join(temp, `fixture-${++serial}.sqlite`));
   db.exec(`
-    CREATE TABLE orders(id TEXT PRIMARY KEY,status TEXT,updated_at TEXT,description TEXT,cancel_reason TEXT,customer_name TEXT DEFAULT 'Fixture customer',source_system TEXT DEFAULT '',total_amount REAL DEFAULT 100,currency TEXT DEFAULT 'CNY',monthly_rent REAL DEFAULT 0);
+    CREATE TABLE orders(id TEXT PRIMARY KEY,status TEXT,business_type_id INTEGER DEFAULT 1,sub_service_type TEXT,address_type TEXT,responsible_person TEXT,updated_at TEXT,description TEXT,cancel_reason TEXT,customer_name TEXT DEFAULT 'Fixture customer',source_system TEXT DEFAULT '',total_amount REAL DEFAULT 100,currency TEXT DEFAULT 'CNY',monthly_rent REAL DEFAULT 0);
     CREATE TABLE client_account_customers(employee_id INTEGER,customer_name TEXT);
     CREATE TABLE client_scope_settings(employee_id INTEGER PRIMARY KEY,mode TEXT);
-    CREATE TABLE order_steps(id INTEGER PRIMARY KEY,order_id TEXT,step_order INTEGER,step_name TEXT,status TEXT,notes TEXT,assignee TEXT,approval_status TEXT,submission_count INTEGER,completed_at TEXT,started_at TEXT);
+    CREATE TABLE order_steps(id INTEGER PRIMARY KEY,order_id TEXT,step_order INTEGER,step_name TEXT,public_name TEXT,status TEXT,notes TEXT,assignee TEXT,approval_status TEXT,submission_count INTEGER,completed_at TEXT,started_at TEXT);
     CREATE TABLE sync_inbox(id TEXT PRIMARY KEY,source_order_no TEXT,line_no INTEGER,copy_no INTEGER,internal_order_id TEXT,progress_seq INTEGER DEFAULT 0);
     CREATE TABLE sync_progress_outbox(id TEXT PRIMARY KEY,inbox_id TEXT,payload TEXT,status TEXT DEFAULT 'pending',created_at TEXT DEFAULT (datetime('now')),sent_at TEXT,attempts INTEGER DEFAULT 0,next_attempt_at TEXT,last_error TEXT);
+    CREATE TABLE sync_order_confirmations(source_order_no TEXT PRIMARY KEY,confirmed_by TEXT,confirmed_at TEXT);
+    CREATE TABLE step_ratings(source_order_no TEXT,internal_order_id TEXT,step_order INTEGER,stars INTEGER,comment TEXT,rated_at TEXT);
+    CREATE TABLE employees(id INTEGER PRIMARY KEY,name TEXT,role TEXT,status TEXT);
+    CREATE TABLE finances(order_id TEXT,type TEXT,amount REAL,currency TEXT,status TEXT,created_by TEXT);
+    INSERT INTO sync_order_confirmations VALUES('FIXTURE-001','Fixture admin','2026-10-01 00:00:00');
     INSERT INTO orders(id,status) VALUES('fixture-order','待处理');
     INSERT INTO order_steps(id,order_id,step_order,step_name,status,notes,assignee) VALUES(1,'fixture-order',1,'Fixture step','待处理','PRIVATE-NOTE','PRIVATE-ASSIGNEE');
     INSERT INTO sync_inbox(id,source_order_no,line_no,copy_no,internal_order_id) VALUES('fixture-inbox','FIXTURE-001',1,1,'fixture-order');
@@ -81,6 +91,24 @@ function harness(db) {
       if (id === '@/lib/constants') return { subServices: {} }; // 仅待分类改派用，夹具订单不是待分类单
       if (id === '@/lib/cancel-sync') return { approvePending: () => 0 }; // 夹具单没有客户站取消申请，真实实现同样回 0；真实流程由 test-sync-documents.mts 端到端覆盖
       if (id === '@/lib/db' || id === './db') return { getDb: () => getDbImpl(), getOrderStepsWithDocs: () => [], logOperation: (...args) => metrics.audits.push(args) };
+      // 第28轮：后来新增的依赖。确认订单（order-confirm）、步骤状态（step-status）、共用订单权限（order-access）用真实源码；
+      // 夹具里的客户站单已确认（sync_order_confirmations），所以不会被「先确认订单」挡住。提醒（order-alerts）写通知表，夹具只记录调用。
+      if (id === '@/lib/step-status' || id === './step-status') return load('stepStatus');
+      if (id === '@/lib/order-confirm' || id === './order-confirm') return load('orderConfirm');
+      if (id === '@/lib/order-access') return load('orderAccess');
+      if (id === './order-list-filters') return load('ownerNames');
+      if (id === './client-scope') return load('scope');
+      if (id === '@/lib/order-alerts' || id === './order-alerts') return { notifyNextStep: (...args) => (metrics.alerts ||= []).push(['next', ...args]), notifySyncBackFailure: (...args) => (metrics.alerts ||= []).push(['syncBack', ...args]) };
+      // 订单 PATCH（取消）用不到的后来新增依赖：一旦被调用就报错，不悄悄放过
+      const unused = name => new Proxy({}, { get: (_, k) => k === '__esModule' ? true : k === 'CustomerPaymentError' ? class CustomerPaymentError extends Error {} : () => { throw Error(`UNEXPECTED_CALL ${name}.${String(k)}`); } });
+      if (['@/lib/order-customer', '@/lib/delivery-sync', '@/lib/customer-payment'].includes(id)) return unused(id);
+      if (id === '@/lib/agents') return { hasPaidRebate: () => false }; // 删单前查代理返点已付（夹具没有返点，真实实现同为 false）
+      // 订单详情 GET 后来加的展示项（客户看到的子标题、显示单号、说明书资料表）：夹具给中性值，真实内容另有测试覆盖
+      if (id === '@/lib/step-public-copy') return { resolveStepCopies: (_order, rows) => rows.map(() => null) };
+      if (id === '@/lib/order-display-no') return { orderDisplayNumber: () => 'fixture-order' };
+      if (id === '@/lib/order-kit') return { kitForOrder: () => [] };
+      // 2026-10-16（dc00540）起 instrumentation 还会启动提醒定时器（order-reminders，另有 test-supervision-disabled 等覆盖）；这里只记启动次数，计时器断言只看进度回传
+      if (id === './lib/order-reminders') return { ensureReminderWorker: () => { metrics.reminderStarts = (metrics.reminderStarts || 0) + 1; } };
       if (id === '@/lib/progress-sync' || id === './lib/progress-sync') return load('progress');
       if (id === '@/lib/client-scope') return load('scope');
       if (id === '@/lib/client-view') return load('view');
@@ -234,9 +262,12 @@ async function test(name, run) {
     assert.equal((await get()).status, 200);
   });
   await test('synced financial edits reject real changes but accept unchanged form values', async (db, h) => {
-    for (const body of [{ total_amount: 200 }, { currency: 'THB' }, { monthly_rent: 10 }]) {
-      assert.equal((await mutate(h, 'order', body)).status, 403);
+    // 第28轮：2026-11-10（e58a349）起同步单金额可以在内部改，但必须带页面打开时的原金额；不带原金额改金额按「页面是旧的」拒绝，状态码 409（原来 403）。
+    // 币种、月租仍是 403。三种都不能写进库。
+    for (const [body, status] of [[{ total_amount: 200 }, 409], [{ currency: 'THB' }, 403], [{ monthly_rent: 10 }, 403]]) {
+      assert.equal((await mutate(h, 'order', body)).status, status);
     }
+    assert.deepEqual({ ...db.prepare('SELECT total_amount, currency, monthly_rent FROM orders').get() }, { total_amount: 100, currency: 'CNY', monthly_rent: 0 });
     assert.equal(count(db), 0);
     assert.equal((await mutate(h, 'order', { total_amount: 100, currency: 'CNY', monthly_rent: 0, description: 'Updated internal note' })).status, 200);
     assert.equal(db.prepare('SELECT description FROM orders').get().description, 'Updated internal note');
@@ -250,8 +281,9 @@ async function test(name, run) {
     db.exec("DELETE FROM sync_inbox; UPDATE orders SET source_system = 'storefront'");
     assert.equal((await remove()).status, 409, 'source marker remains protective without inbox');
     db.exec("UPDATE orders SET source_system = ''");
-    for (const table of ['step_notes', 'step_documents', 'documents', 'finances', 'certificates', 'tasks']) {
-      db.exec(`CREATE TABLE ${table}(order_id TEXT)`);
+    // 第28轮：finances 已在夹具基础表里（共用订单权限要用）；删单后来还会清 agent_rebates
+    for (const table of ['step_notes', 'step_documents', 'documents', 'finances', 'certificates', 'tasks', 'agent_rebates']) {
+      db.exec(`CREATE TABLE IF NOT EXISTS ${table}(order_id TEXT)`);
     }
     assert.equal((await remove()).status, 200);
     assert.equal(db.prepare('SELECT COUNT(*) n FROM orders').get().n, 0);

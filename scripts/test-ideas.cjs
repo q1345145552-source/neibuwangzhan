@@ -42,7 +42,9 @@ async function test(name, fn) { try { await fn(); console.log('PASS', name); } c
     const id = Number(db.prepare('INSERT INTO employees(name,email,role,password,must_change_password) VALUES (?,?,?,?,0)').run(role, role+'@ideas.invalid',role,'unused').lastInsertRowid);
     tokens[role] = await signToken({id,name:role,role,auth_version:0,must_change_password:0});
   }
-  const create = (status='待评估') => Number(db.prepare('INSERT INTO ideas(title,status) VALUES (?,?)').run('test',status).lastInsertRowid);
+  // 第28轮：2026-10-23（42c9866）起采纳/拒绝要给提交人发结果提醒，提交人为空的想法按 409「想法提交人信息无效」拦下（该提交的 test-idea-review-feedback 专门断言了这一点）。
+  // 真实新建接口一律写 source=登录人，所以夹具想法补上提交人，原有各项检查不变。
+  const create = (status='待评估') => Number(db.prepare('INSERT INTO ideas(title,status,source) VALUES (?,?,?)').run('test',status,'夹具员工').lastInsertRowid);
   const read = id => db.prepare('SELECT * FROM ideas WHERE id=?').get(id);
   async function call(id, body, status=200, role='admin') {
     const res = await PATCH(new NextRequest('http://localhost/api/ideas/'+id,{method:'PATCH',headers:{'content-type':'application/json',...(role?{authorization:'Bearer '+tokens[role]}:{})},body:JSON.stringify(body)}),{params:Promise.resolve({id:String(id)})});

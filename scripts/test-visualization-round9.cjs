@@ -6,6 +6,11 @@ const fs = require('node:fs');
 const root = process.argv[2];
 if (!root || !path.resolve(root).startsWith('/private/tmp/')) throw Error('ISOLATED_COMPILED_ROOT_REQUIRED');
 const load = Module._load;
+// 第28轮：第13轮（ec48c14，老板 2026-12-02 定）起，员工会话按需加载共用订单范围 order-reader → order-access → client-scope，
+// 会顺带 import lib/db。这里不再拦 import，而是换成替身：任何对 db 模块的调用（getDb 等）一律抛错并计数，结束时必须为 0。
+let blockedDbCalls = 0;
+const blockedDbModule = new Proxy({}, { get(_, key) { if (key === '__esModule') return true; if (typeof key !== 'string') return undefined; return () => { blockedDbCalls++; throw Error('SIDE_EFFECT_GETDB_BLOCKED:' + key); }; } });
+process.on('exit', () => { if (blockedDbCalls) { console.error('FAIL business db module was called ' + blockedDbCalls + ' times'); process.exitCode = 1; } });
 let tables, failures, trace = [], opens = 0, closes = 0;
 const clone = x => structuredClone(x);
 function reset() {
@@ -17,7 +22,31 @@ const q = require(path.join(root,'lib/visualization/queries.js')).QUERIES;
 const dq = require(path.join(root,'lib/visualization/delivery.js')).DELIVERY_QUERIES;
 const tq=require(path.join(root,'lib/visualization/bottlenecks.js')).TIMING_QUERIES;
 const eq=require(path.join(root,'lib/visualization/exceptions.js')).EXCEPTION_QUERIES;
+// 第28轮：员工 reader 把查询包成 SELECT scoped.* FROM (原查询) scoped WHERE <共用订单范围>（src/lib/visualization/order-reader.ts）。
+// 这里按 src/lib/order-access.ts 的规则在合成数据上算“员工能看的订单”，再筛原查询结果。
+function scopedQuery(sql, args) {
+  const m = /^SELECT scoped\.\* FROM \(([\s\S]*)\) scoped WHERE ([\s\S]*)$/.exec(sql);
+  if (!m) return null;
+  const clause = m[2];
+  for (const part of ["o.sub_service_type = 'storefront-unclassified'", 'order_access_has_name(o.responsible_person, ?) = 1', "SELECT order_id FROM finances WHERE type = 'income' AND order_access_name(created_by) = ?", 'SELECT order_id FROM order_steps WHERE order_access_has_name(assignee, ?) = 1']) if (!clause.includes(part)) throw Error('UNMODELED_SCOPE: ' + clause);
+  const params = args.slice(-3), name = params[0];
+  assert.deepEqual(params, [name, name, name]);
+  const { orderOwnerNames } = require(path.join(root, 'lib/order-list-filters.js'));
+  const has = (v, n) => orderOwnerNames(typeof v === 'string' ? v : '').includes(n);
+  const visible = new Set(tables.orders.filter(o => o.sub_service_type === 'storefront-unclassified' || has(o.responsible_person, name)
+    || tables.finances.some(f => f.order_id === o.id && f.type === 'income' && typeof f.created_by === 'string' && f.created_by.trim().toLowerCase() === name)
+    || tables.steps.some(s => s.order_id === o.id && has(s.assignee, name))).map(o => o.id));
+  const rows = query(m[1], args.slice(0, -3));
+  let keep;
+  if (/^scoped\.id IN \(SELECT line_id FROM commerce_fulfillments/.test(clause)) keep = r => (tables.fulfillments || []).some(f => f.line_id === r.id && visible.has(f.order_id));
+  else if (/^scoped\.id IN \(SELECT sale_id FROM commerce_lines/.test(clause)) keep = r => (tables.lines || []).some(l => l.sale_id === r.id && (tables.fulfillments || []).some(f => f.line_id === l.id && visible.has(f.order_id)));
+  else if (/^scoped\.source_order_no IN \(SELECT source_order_no FROM sync_inbox/.test(clause)) keep = r => (tables.inbox || []).some(i => i.source_order_no === r.source_order_no && visible.has(i.internal_order_id));
+  else if (/^scoped\.target_id IN \(SELECT CAST\(id AS TEXT\) FROM order_steps/.test(clause)) keep = r => tables.steps.some(s => String(s.id) === String(r.target_id) && visible.has(s.order_id));
+  else { const c = /^scoped\.(\w+) IN \(SELECT o\.id FROM orders o WHERE /.exec(clause); if (!c) throw Error('UNMODELED_SCOPE: ' + clause); keep = r => visible.has(r[c[1]]); }
+  return rows.filter(keep);
+}
 function query(sql, args) {
+  const scopedRows = scopedQuery(sql, args); if (scopedRows) return scopedRows;
   if (!/^\s*SELECT\b/i.test(sql) || /;|--|\/\*/.test(sql)) throw Error('WRITE_OR_NONSELECT_BLOCKED');
   trace.push({sql,args}); observedQueries.add(sql);
   if(failures.has('__ALL_BUSINESS__')&&!sql.includes('FROM employees WHERE id = ?'))throw Error('SYNTHETIC_ALL_FAILURE');
@@ -54,12 +83,14 @@ class FakeDatabase {
   constructor(filename, options) { assert.deepEqual(options,{readonly:true,fileMustExist:true}); assert.ok(filename.endsWith('data.db')); opens++; }
   prepare(sql) { return { readonly: /^\s*SELECT\b/i.test(sql), all:(...args)=>query(sql,args), get:(...args)=>query(sql,args)[0], run:()=>{throw Error('WRITE_BLOCKED')} }; }
   close() { closes++; }
+  function() { return this; } // 第28轮：order-access 在只读连接上注册 order_access_has_name 等函数；合成查询在 scopedQuery 里按同一规则计算
   exec() { throw Error('WRITE_BLOCKED'); }
   transaction() { throw Error('WRITE_BLOCKED'); }
 }
 Module._load = function(id,parent,isMain) {
   if (id === 'better-sqlite3') return FakeDatabase; // The actual native driver is NEVER loaded.
   const resolved = id.startsWith('.') ? Module._resolveFilename(id,parent) : id;
+  if (/\/lib\/db(\.js)?$/.test(resolved)) return blockedDbModule;
   if (/\/lib\/(db|auth|runtime-config)(\.js|\.cjs)?$/.test(resolved) || /progress-sync|announcement-overdue|customer-payment/.test(id)) throw Error('SIDE_EFFECT_IMPORT_BLOCKED:'+id);
   return load.call(this,id,parent,isMain);
 };
@@ -211,7 +242,10 @@ async function actual(endpoint,params='',jwt){const url='http://isolated.invalid
 async function checks(baseline=false){
  const matrix=[];
  for(const [id,role,expected]of [[1,'admin',[200,200,200]],[2,'employee',[403,200,403]],[3,'client',[403,403,403]]])for(const [index,endpoint]of ['overview','delivery','exceptions'].entries()){
-  prepareData('exceptions8','rich',null,'active');const jwt=await credential(id,'forged');trace=[];const r=await actual(endpoint,'',jwt);assert.equal(r.status,expected[index]);const business=trace.filter(t=>!t.sql.includes('FROM employees WHERE id = ?'));if(r.status!==200){assert.equal(business.length,0);assert.deepEqual(Object.keys(r.body),r.status===403&&!baseline?['error','viewerRole']:['error']);if(r.status===403&&!baseline)assert.equal(r.body.viewerRole,role);}else{assert.equal(r.headers['cache-control'],'private, no-store');assert.equal(r.headers.vary,'Authorization');for(const marker of ['SYNTHETIC_SALARY','SYNTHETIC_BANK','SYNTHETIC_PASSPORT','SYNTHETIC_FORGED_NAME','SYNTHETIC_FORGED_OWNER'])assert.ok(!JSON.stringify(r.body).includes(marker));if(endpoint==='delivery'){assert.equal(r.body.total,135);assert.ok(!JSON.stringify(r.body).includes('currentIncome'));}}
+  prepareData('exceptions8','rich',null,'active');
+  // 第28轮：第13轮（ec48c14）起员工交付看板只看共用订单范围内的单。先验证无关员工看到 0 张，再让该员工成为全部合成订单的负责人，原 135 的断言不变。
+  if(role==='employee'&&endpoint==='delivery'){assert.equal((await actual(endpoint,'',await credential(id,'forged'))).body.total,0);for(const o of tables.orders)o.responsible_person=[o.responsible_person,'合成员工'].filter(Boolean).join(', ');}
+  const jwt=await credential(id,'forged');trace=[];const r=await actual(endpoint,'',jwt);assert.equal(r.status,expected[index]);const business=trace.filter(t=>!t.sql.includes('FROM employees WHERE id = ?'));if(r.status!==200){assert.equal(business.length,0);assert.deepEqual(Object.keys(r.body),r.status===403&&!baseline?['error','viewerRole']:['error']);if(r.status===403&&!baseline)assert.equal(r.body.viewerRole,role);}else{assert.equal(r.headers['cache-control'],'private, no-store');assert.equal(r.headers.vary,'Authorization');for(const marker of ['SYNTHETIC_SALARY','SYNTHETIC_BANK','SYNTHETIC_PASSPORT','SYNTHETIC_FORGED_NAME','SYNTHETIC_FORGED_OWNER'])assert.ok(!JSON.stringify(r.body).includes(marker));if(endpoint==='delivery'){assert.equal(r.body.total,135);assert.ok(!JSON.stringify(r.body).includes('currentIncome'));}}
   matrix.push({id,serverRole:role,endpoint,status:r.status,businessReads:business.length});
  }
  console.log('PASS actual route role matrix, forged role/name/owner ignored, denial before business SQL, employee global delivery and minimum response fields');

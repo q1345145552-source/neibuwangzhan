@@ -14,6 +14,8 @@ function createReportHarness(){
  const project=(sql,row)=>{if(!row)return undefined;if(/SELECT \*/.test(sql))return {...row};return Object.fromEntries(sql.match(/SELECT ([\s\S]+?) FROM work_reports/)[1].split(',').map(k=>k.trim()).map(k=>[k,row[k]]));};
  const db={prepare(sql){
   if(sql.includes("SELECT name FROM employees WHERE role = 'employee'"))return{all(){base.reads.push(sql);return[{name:'员工甲'},{name:'员工乙'}];}};
+  // 第28轮：老板已看状态（work-report-seen）只读查询；夹具里老板没看过任何日报
+  if(sql.startsWith("SELECT source_id,generation,viewed_revision,viewed_by,viewed_at FROM boss_submission_state WHERE category='report'"))return{all(){base.reads.push(sql);return[];}};
   if(!sql.includes('FROM work_reports'))return base.db.prepare(sql);
   return{
    get(...args){base.reads.push(sql);if(actor.role!=='admin')assert(/employee_name\s*=\s*\?/.test(sql)&&args[1]===actor.name);return project(sql,reports.find(r=>r.id===args[0]&&(!/employee_name\s*=\s*\?/.test(sql)||r.employee_name===args[1])));},
@@ -32,7 +34,11 @@ function createReportHarness(){
   '@/lib/chat-leave-card':load('src/lib/chat-leave-card.ts'),'@/lib/chat-attendance-card':load('src/lib/chat-attendance-card.ts'),'@/lib/chat-notice-card':load('src/lib/chat-notice-card.ts'),
   '@/lib/boss-submissions':{publishBossSubmission:forbidden,acknowledgeBossSubmission:forbidden},'@/lib/boss-submission-types':load('src/lib/boss-submission-types.ts'),
   '@/lib/work-report-sync':{completeWorkReportTodos:forbidden,pendingWorkReportDates:()=>[]},'@/lib/deepseek':{analyzeWorkReport:forbidden},'@/lib/work-report-items':load('src/lib/work-report-items.ts'),
-  '@/lib/time':{bangkokToday:()=> '2026-10-20'}};
+  '@/lib/time':{bangkokToday:()=> '2026-10-20'},
+  // 第28轮：日报接口后来新增的依赖（老板已看 work-report-seen、员工看日报时按共用订单权限隐藏看不到的订单 order-entry-access 第13轮 ec48c14、退回待办 submission-todos），用真实源码；写入类一律禁止
+  '@/lib/work-report-seen':load('src/lib/work-report-seen.ts',{'./boss-submission-types':load('src/lib/boss-submission-types.ts')}),
+  '@/lib/order-entry-access':load('src/lib/order-entry-access.ts',{'next/server':{NextResponse:{json:(body,init)=>Response.json(body,init)}},'./order-access':load('src/lib/order-access.ts',{'next/server':{NextResponse:{json:(body,init)=>Response.json(body,init)}},'./client-scope':{},'./order-list-filters':load('src/lib/order-list-filters.ts')})}),
+  '@/lib/submission-todos':{assignWorkReportReviewTodo:forbidden}};
  const routes=Object.fromEntries(Object.entries({candidates:'chat/share-items',direct:'chat',group:'chat/group-messages',groups:'chat/groups',detail:'work-reports/[id]',list:'work-reports',board:'work-reports/board'})
   .map(([key,file])=>[key,load(`src/app/api/${file}/route.ts`,deps)]));
  return{...base,reports,db,helper,routes,setActor(value){actor=value;base.setActor(value);},async call(route,method='GET',body,id,query=''){

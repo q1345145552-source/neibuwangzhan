@@ -2,6 +2,9 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- Standalone local Chromium regression CLI. */
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),assert=require('node:assert/strict'),{createRequire}=require('node:module');
 const root=path.resolve(process.env.INTERNAL_SOURCE_ROOT||process.cwd()),home=os.homedir(),localRequire=createRequire(path.join(root,'package.json'));
+// 第28轮：这是浏览器回归测试（Playwright/Chromium），要先用 scripts/preview-commerce.cjs 起隔离预览服务，再按 docs/commerce-request-recovery.md 设好环境变量才能跑。
+// 一键检查不起服务：没给这些环境变量时打印 SKIP 原因并以 0 退出；给了就照原样全部检查。
+{const missing=['MERGE_URL','MERGE_PASSWORD','MERGE_BROWSER_OUT'].filter(k=>!process.env[k]);if(missing.length){console.log('SKIP: 浏览器回归测试，需要先起隔离预览服务并设置环境变量，缺 '+missing.join('、'));process.exit(0);}}
 const base=new URL(process.env.MERGE_URL);assert(['127.0.0.1','localhost','[::1]'].includes(base.hostname));const url=base.origin;
 const password=process.env.MERGE_PASSWORD,out=process.env.MERGE_BROWSER_OUT;
 assert(password&&out);fs.mkdirSync(out,{recursive:true});

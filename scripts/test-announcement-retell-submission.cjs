@@ -135,7 +135,9 @@ async function run() {
     for (const id of [null, '', '10', '01:1', '1:2:3']) assert.equal(feedback.announcementFeedbackHref({ type: '老板通知', related_type, related_id: id }), '/announcements?feedback=invalid');
   }
   assert.equal(feedback.announcementFeedbackHref({ type: '老板通知', related_type: 'announcement', related_id: '10' }), undefined);
-  assert.deepEqual([...types.MESSAGE_CENTER_TYPES], ['工单指派', '工单完成', '待办指派', '待办完成', '规则更新', '老板通知']);
+  // 第28轮：2026-10-26（753eeaf「消息中心按业务分类」）有意在原 6 种类型后面加了 7 种（问题、日报、会议提醒）。复述功能本身仍不增删类型（复述沿用「老板通知」）。
+  // 原来断言整份清单等于原 6 种；现在断言整份清单等于当前 13 种（原 6 种顺序不变排在最前）。
+  assert.deepEqual([...types.MESSAGE_CENTER_TYPES], ['工单指派', '工单完成', '待办指派', '待办完成', '规则更新', '老板通知', 'problem_assigned', 'problem_followup', 'problem_accepted', 'problem_rejected', '日报提醒', '日报风险', '会议提醒']);
   console.log('PASS actual center/unread/read/hide and scoped detail for each admin; exact employee target, old confirmed history and both feedback types; employee/publisher/client cannot read others, original types and publication links unchanged.');
   console.log('PASS actual-handler simulated-only submission verification; no real database, SQL, notifications, secrets or external requests.');
 }

@@ -47,7 +47,8 @@ async function check(label, fn) {
     const legacy = require('better-sqlite3')(':memory:');
     legacy.exec("CREATE TABLE todos(id INTEGER PRIMARY KEY,content TEXT,assignee TEXT,status TEXT); INSERT INTO todos VALUES(42,'原待办','原员工','未完成')");
     ensureTodoSourceSchema(legacy); ensureTodoSourceSchema(legacy);
-    assert.deepEqual(legacy.prepare('SELECT * FROM todos').get(), { id: 42, content: '原待办', assignee: '原员工', status: '未完成', source_type: '', source_id: '' });
+    // 第28轮：2026-11-02（90cb37b）迁移有意多补一列 source_revision（同一提交已同步改了 test-submission-todos、test-report-return-feedback，漏了这里）；老记录该列同样为空
+    assert.deepEqual(legacy.prepare('SELECT * FROM todos').get(), { id: 42, content: '原待办', assignee: '原员工', status: '未完成', source_type: '', source_id: '', source_revision: '' });
     legacy.exec("INSERT INTO todos(content,assignee,source_type,source_id) VALUES('日报','甲','work_report','1'),('会议','甲','meeting','1')");
     assert.throws(() => legacy.exec("INSERT INTO todos(assignee,source_type,source_id) VALUES('甲','meeting','1')"), /UNIQUE/); legacy.close();
   });
@@ -118,9 +119,11 @@ async function check(label, fn) {
     const task = tasks(m.id).find(t => t.assignee === names[1]); assert.equal(task.status, '已完成');
     assert.equal(db.prepare("SELECT COUNT(*) n FROM notifications WHERE type='待办指派' AND related_id=?").get(String(task.id)).n, 0);
   });
-  await check('Reflection + completion roll back together on boss notification failure', async () => {
+  await check('Reflection + completion roll back together on boss submission write failure', async () => {
     const m = await create([names[0]]);
-    db.exec("CREATE TEMP TRIGGER fail_reflection_notice BEFORE INSERT ON notifications WHEN NEW.related_type='boss_submission' BEGIN SELECT RAISE(ABORT,'fixture reflection failed'); END");
+    // 第28轮：2026-11-25（3ef8dcf「老板通知瘦身」）起会议心得不再给老板发通知（QUIET_BOSS_CATEGORIES），原来挂在 notifications 上的故障注入永远不会触发。
+    // 同一事务里仍会写老板提交状态 boss_submission_state，故障改注入在这里，检查内容（心得和待办完成一起回滚）不变。
+    db.exec("CREATE TEMP TRIGGER fail_reflection_notice BEFORE INSERT ON boss_submission_state WHEN NEW.category='meeting' BEGIN SELECT RAISE(ABORT,'fixture reflection failed'); END");
     try { await assert.rejects(() => reflections.POST(req(staffToken, 'POST', { content: '失败后可重试' }), params(m.id)), /fixture reflection failed/); }
     finally { db.exec('DROP TRIGGER fail_reflection_notice'); }
     assert.equal(tasks(m.id)[0].status, '未完成'); assert.equal(db.prepare('SELECT COUNT(*) n FROM meeting_reflections WHERE meeting_id=?').get(m.id).n, 0);

@@ -10,12 +10,16 @@
 //   CHECK_TEST_TIMEOUT_SEC=<秒>     每个测试的超时（默认 180）
 //   CHECK_ONLY=<子串[,子串]>        只跑名字含这些子串的测试（调试用）
 // 不在已知名单里的测试没通过（非超时）时会自动重跑一次，重跑通过记为「不稳定」按通过算。
+// 跳过：测试自己发现缺外部软件/服务时打印以 "SKIP:" 开头的一行并以 0 退出，这里记为「跳过」单独列出原因，不算失败。
+// 隔离编译：源码里写了 ISOLATED_COMPILED_ROOT_REQUIRED 的测试（visualization round3～9），先用
+//   scripts/build-isolated-compiled-root.cjs 在 /private/tmp 下编译一份 src，再把那个目录作为第一个参数传给测试。
 // 退出码：有新弄坏的测试、或类型检查/编译没过 → 1；否则 0。
 'use strict';
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
+const { buildIsolatedCompiledRoot } = require('./build-isolated-compiled-root.cjs');
 
 const root = path.resolve(__dirname, '..');
 const args = process.argv.slice(2);
@@ -35,9 +39,11 @@ const knownFile = path.resolve(root, process.env.CHECK_KNOWN_FAILURES || 'script
 
 const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'xt-check-all-'));
 let current = null; // 正在跑的子进程，用于 Ctrl-C 时清理
+let compiledBase = null; // 隔离编译目录（/private/tmp 下），结束时删掉
 function cleanup() {
   if (current && current.pid) killGroup(current.pid, 'SIGKILL');
   try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catch { /* ignore */ }
+  if (compiledBase) try { fs.rmSync(compiledBase, { recursive: true, force: true }); } catch { /* ignore */ }
 }
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { console.log(`\n收到 ${sig}，清理后退出。`); cleanup(); process.exit(130); });
 
@@ -99,7 +105,7 @@ function listTests() {
       seen.set(name, path.join(dir, f));
     }
   }
-  return [...seen.entries()].map(([name, file]) => ({ name, file }));
+  return [...seen.entries()].map(([name, file]) => ({ name, file, isolated: fs.readFileSync(file, 'utf8').includes('ISOLATED_COMPILED_ROOT_REQUIRED') }));
 }
 
 const fmtSec = (s) => (s >= 60 ? `${Math.floor(s / 60)}分${Math.round(s % 60)}秒` : `${s.toFixed(1)}秒`);
@@ -148,10 +154,21 @@ const fmtSec = (s) => (s >= 60 ? `${Math.floor(s / 60)}分${Math.round(s % 60)}�
   const knownSet = new Set(known);
   const tests = listTests();
   console.log(`\n[测试] 共 ${tests.length} 个，每个最多 ${timeoutSec} 秒，串行运行`);
+  let compiledRoot = null, compiledError = '';
+  if (tests.some((t) => t.isolated)) {
+    try {
+      const started = Date.now();
+      const built = buildIsolatedCompiledRoot();
+      compiledBase = built.base; compiledRoot = built.root;
+      console.log(`  （隔离编译目录 ${compiledRoot} 已准备好，${fmtSec((Date.now() - started) / 1000)}；给 ${tests.filter((t) => t.isolated).map((t) => t.name).join('、')} 用）`);
+    } catch (e) { compiledError = e.message; console.log(`  隔离编译目录准备失败：${compiledError}`); }
+  }
   const results = [];
   for (let i = 0; i < tests.length; i++) {
     const t = tests[i];
-    const once = () => run(nodeBin, [t.file], { timeoutMs: timeoutSec * 1000, logFile: path.join(tmpRoot, t.name + '.log') });
+    const once = () => (t.isolated && !compiledRoot)
+      ? Promise.resolve({ code: 1, signal: null, timedOut: false, error: new Error('隔离编译目录准备失败：' + compiledError), seconds: 0, output: '' })
+      : run(nodeBin, t.isolated ? [t.file, compiledRoot] : [t.file], { timeoutMs: timeoutSec * 1000, logFile: path.join(tmpRoot, t.name + '.log') });
     const isOk = (x) => !x.timedOut && !x.error && x.code === 0;
     let r = await once(), flaky = false, firstWhy = '';
     const whyOf = (x) => x.timedOut ? `超时（超过 ${timeoutSec} 秒被终止）` : x.error ? `启动失败 ${x.error.message}` : x.signal ? `被信号 ${x.signal} 终止` : `退出码 ${x.code}`;
@@ -163,9 +180,11 @@ const fmtSec = (s) => (s >= 60 ? `${Math.floor(s / 60)}分${Math.round(s % 60)}�
       if (isOk(r)) flaky = true; else r.output = firstOutput;
     }
     const ok = isOk(r);
-    const why = ok ? (flaky ? `第一次没通过（${firstWhy}），重跑通过，可能不稳定` : '') : whyOf(r) + (firstWhy ? '（重跑一次仍没通过）' : '');
-    results.push({ ...t, ok, flaky, why, output: r.output, seconds: r.seconds });
-    const tag = ok ? (flaky ? '通过（重跑）' : '通过') : knownSet.has(t.name) ? '没通过（老毛病）' : '没通过（新弄坏）';
+    const skipLine = ok ? (r.output.split('\n').find((l) => l.startsWith('SKIP:')) || '') : '';
+    const skipped = Boolean(skipLine);
+    const why = skipped ? skipLine.replace(/^SKIP:\s*/, '跳过：') : ok ? (flaky ? `第一次没通过（${firstWhy}），重跑通过，可能不稳定` : '') : whyOf(r) + (firstWhy ? '（重跑一次仍没通过）' : '');
+    results.push({ ...t, ok, skipped, flaky, why, output: r.output, seconds: r.seconds });
+    const tag = skipped ? '跳过' : ok ? (flaky ? '通过（重跑）' : '通过') : knownSet.has(t.name) ? '没通过（老毛病）' : '没通过（新弄坏）';
     console.log(`  ${String(i + 1).padStart(3)}/${tests.length} ${tag.padEnd(10)} ${t.name}  ${fmtSec(r.seconds)}${why ? '  ' + why : ''}`);
   }
 
@@ -173,13 +192,17 @@ const fmtSec = (s) => (s >= 60 ? `${Math.floor(s / 60)}分${Math.round(s % 60)}�
   const oldFail = failed.filter((r) => knownSet.has(r.name));
   const newFail = failed.filter((r) => !knownSet.has(r.name));
   const ranNames = new Set(results.map((r) => r.name));
-  const knownPassed = results.filter((r) => r.ok && knownSet.has(r.name));
+  const knownPassed = results.filter((r) => r.ok && !r.skipped && knownSet.has(r.name));
+  const skippedOnes = results.filter((r) => r.skipped);
   const knownMissing = process.env.CHECK_ONLY ? [] : known.filter((n) => !ranNames.has(n));
 
   // 汇总清单
   console.log('\n================ 检查清单 ================');
   for (const s of steps) console.log(`  ${s.ok === null ? '跳过  ' : s.ok ? '通过  ' : '没通过'}  ${s.name}${s.note ? '  ' + s.note : ''}`);
-  for (const r of results) console.log(`  ${r.ok ? '通过  ' : '没通过'}  ${r.name}${r.why ? '  ' + r.why : ''}`);
+  for (const r of results) console.log(`  ${r.skipped ? '跳过  ' : r.ok ? '通过  ' : '没通过'}  ${r.name}${r.why ? '  ' + r.why : ''}`);
+
+  console.log(`\n跳过（缺外部软件或服务，不算失败，${skippedOnes.length} 个）：`);
+  console.log(skippedOnes.length ? skippedOnes.map((r) => `  - ${r.name}  ${r.why}`).join('\n') : '  无');
 
   console.log(`\n老毛病（已知失败名单里的，${oldFail.length} 个）：`);
   console.log(oldFail.length ? oldFail.map((r) => `  - ${r.name}  ${r.why}`).join('\n') : '  无');
@@ -201,12 +224,12 @@ const fmtSec = (s) => (s >= 60 ? `${Math.floor(s / 60)}分${Math.round(s % 60)}�
   }
 
   const stepFail = steps.filter((s) => s.ok === false);
-  const passed = steps.filter((s) => s.ok).length + results.filter((r) => r.ok).length;
+  const passed = steps.filter((s) => s.ok).length + results.filter((r) => r.ok && !r.skipped).length;
   const total = steps.filter((s) => s.ok !== null).length + results.length;
   const ok = stepFail.length === 0 && newFail.length === 0;
   console.log(`\n结果：${ok ? '通过' : '失败'}`
     + (stepFail.length ? `（${stepFail.map((s) => s.name).join('、')}没通过）` : ''));
-  console.log(`总计 ${total} 项：通过 ${passed}，没通过 ${total - passed}（老毛病 ${oldFail.length}，新弄坏 ${newFail.length}${stepFail.length ? `，类型检查/编译 ${stepFail.length}` : ''}）`
+  console.log(`总计 ${total} 项：通过 ${passed}，跳过 ${skippedOnes.length}，没通过 ${total - passed - skippedOnes.length}（老毛病 ${oldFail.length}，新弄坏 ${newFail.length}${stepFail.length ? `，类型检查/编译 ${stepFail.length}` : ''}）`
     + `${steps.some((s) => s.ok === null) ? '，跳过 ' + steps.filter((s) => s.ok === null).map((s) => s.name).join('、') : ''}，用时 ${fmtSec((Date.now() - t0) / 1000)}`);
   cleanup();
   process.exit(ok ? 0 : 1);

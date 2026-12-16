@@ -32,6 +32,21 @@ export function getDb() {
   return db ??= new Database(process.env.DB_PATH!);
 }
 `);
+// 第28轮：instrumentation/progress-sync 后来新增的依赖。order-confirm 是纯 SQL 工具，原样复制；
+// 其余按本测试原有做法给最小替身（只关心启动补传和构建期不碰库）：
+// - order-reminders：2026-10-16（dc00540）起 instrumentation 还会启动提醒定时器，提醒另有 test-supervision-disabled 等覆盖；
+// - step-public-copy / step-ratings：只在入队时调用，启动补传不经过；order-alerts：连续发送失败才提醒，本夹具发送都成功。
+fs.copyFileSync(path.join(root, 'src/lib/order-confirm.ts'), path.join(temp, 'src/lib/order-confirm.ts'));
+fs.writeFileSync(path.join(temp, 'src/lib/order-reminders.ts'), `export function ensureReminderWorker(): void {}
+`);
+fs.writeFileSync(path.join(temp, 'src/lib/step-public-copy.ts'), `export function customerStepView(_order: unknown, steps: readonly unknown[]): { name: string; description: string | null }[] {
+  return steps.map(() => ({ name: '办理事项', description: null }));
+}
+`);
+fs.writeFileSync(path.join(temp, 'src/lib/step-ratings.ts'), `export function checkRatingGift(_db: unknown, _sourceOrderNo: string, _customerName: string): boolean { return false; }
+`);
+fs.writeFileSync(path.join(temp, 'src/lib/order-alerts.ts'), `export function notifySyncBackFailure(_db: unknown, _sourceOrderNo: string, _detail: string): void { throw Error('UNEXPECTED_SYNC_BACK_ALERT'); }
+`);
 // 客户可见步骤名只在入队时调用，启动补传不经过它；真实映射由 test-sync-public-steps.mts 覆盖。
 fs.writeFileSync(path.join(temp, 'src/lib/commerce-fulfillment.ts'), `export function publicStepNames(names: readonly string[]): string[] {
   return names.map(() => '办理事项');
