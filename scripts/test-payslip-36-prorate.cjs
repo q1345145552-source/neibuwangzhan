@@ -174,7 +174,11 @@ async function run() {
   console.log('PASS 验证5 12-05（父亲节）入职：当天不算工作日，在职 22 个，底薪 26000×22/26=22000');
 
   // 验证6：整月在职员工，12 月工资条和本轮之前逐字段一致（含 summary）
-  assert.deepEqual(h.slips('2026-12').find((r) => r.employee_id === h.ids.full), hOld.slips('2026-12').find((r) => r.employee_id === hOld.ids.full));
+  // 第39轮起 12 月工资条的 summary 多了早退字段（early_details、calculation.early_minutes 等）；这里的人没有早退，去掉这些字段后应和第36轮之前逐字段一致
+  const withoutRound39 = (row) => { const sm = JSON.parse(row.summary); delete sm.early_details; for (const k of ['early_minutes', 'late_early_minutes', 'late_early_rule']) delete sm.calculation[k]; return { ...row, summary: JSON.stringify(sm) }; };
+  const fullNew = h.slips('2026-12').find((r) => r.employee_id === h.ids.full);
+  assert.deepEqual(JSON.parse(fullNew.summary).early_details, [], '整月甲 17:05 下班，没有早退');
+  assert.deepEqual(withoutRound39(fullNew), hOld.slips('2026-12').find((r) => r.employee_id === hOld.ids.full));
   assert(sf.late_deduction > 0 && sf.personal_leave_deduction > 0 && sf.absence_deduction > 0, '整月甲应有迟到/事假/缺勤扣款，用来对比');
   console.log('PASS 验证6 整月在职的 12 月工资条和本轮之前逐字段一致（迟到/事假/缺勤/社保都一样）');
 

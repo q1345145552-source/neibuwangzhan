@@ -6,12 +6,20 @@ export interface BreakdownPayslip {
   bonus: number | string; commission: number | string; overtime: number | string; merit_income: number;
   social_security: number; late_deduction: number; personal_leave_deduction: number;
   sick_leave_deduction: number; absence_deduction: number; demerit_deduction: number;
-  withholding_tax: number | string; summary?: string;
+  withholding_tax: number | string; summary?: string; month?: string;
+}
+
+/** 第39轮：2026-12 起早退并入迟到扣款，工资条这一项显示「迟到早退扣款」；之前的月份保持「迟到扣款」。数据库列仍是 late_deduction。 */
+export const LATE_EARLY_LABEL_MONTH = "2026-12";
+export function lateDeductionLabel(month: string | undefined | null): string {
+  return month && String(month) >= LATE_EARLY_LABEL_MONTH ? "迟到早退扣款" : "迟到扣款";
 }
 export type BreakdownLine = { label: string; formula: string; amount?: number };
 const money = (n: number) => n.toFixed(2);
 const round = (n: number) => Math.round(n * 100) / 100;
 const quantity = (n: number) => Number(n.toFixed(6)).toString();
+// 分钟数展示：保留到 0.1 分钟（计算仍用完整精度）
+const minutesText = (n: number) => (Math.round(n * 10) / 10).toString();
 const numeric = (v: unknown) => {
   const n = typeof v === "number" || typeof v === "string" ? Number(v) : 0;
   return Number.isFinite(n) ? n : 0;
@@ -78,9 +86,24 @@ export function buildPayslipBreakdown(p: BreakdownPayslip) {
   // 社保算法不变：按档案整月底薪算；折算过的工资单用折算前底薪展示公式
   const socialBase = prorated.get("base_salary")?.before ?? numeric(p.base_salary);
   formulaLine("社保", `${prorated.has("base_salary") ? "折算前底薪" : "底薪"} ${money(socialBase)} × 5%`, socialBase * .05, numeric(p.social_security));
-  if (hasSnapshot) {
-    formulaLine("迟到扣款", `累计迟到 ${quantity(c.late_minutes)} 分钟；max(0, ${quantity(c.late_minutes)} − 30 分钟豁免) × 10`, Math.max(0, c.late_minutes - 30) * 10, numeric(p.late_deduction));
-  } else lines.push({ label: "迟到扣款", formula: "历史未保存精确累计分钟及适用规则，展示原工资单金额", amount: numeric(p.late_deduction) });
+  const lateLabel = lateDeductionLabel(p.month);
+  const hasEarly = hasSnapshot && typeof c.early_minutes === "number" && Number.isFinite(c.early_minutes);
+  if (hasEarly) {
+    // 第39轮：迟到 + 早退合计，共用 30 分钟豁免
+    const lateMin = c.late_minutes as number, earlyMin = c.early_minutes as number, total = lateMin + earlyMin;
+    const earlies = Array.isArray(summary.early_details) ? summary.early_details : [];
+    lines.push({ label: "迟到分钟", formula: `本月累计迟到 ${minutesText(lateMin)} 分钟（08:00 后打卡）` },
+      { label: "早退分钟", formula: `本月累计早退 ${minutesText(earlyMin)} 分钟（工作日 17:00 前下班打卡；批准请假盖住的时段、非工作日、没有下班打卡的日子不算）` });
+    for (const d of earlies) {
+      if (!d || typeof d.date !== "string" || typeof d.minutes !== "number") continue;
+      const covered = typeof d.leave_minutes === "number" && d.leave_minutes > 0 ? `，其中 ${quantity(d.leave_minutes)} 分钟有批准的请假，不算` : "";
+      lines.push({ label: `${d.date} 早退`, formula: `${typeof d.check_out === "string" ? `${d.check_out} 下班打卡` : "下班打卡"}，早退 ${quantity(d.minutes)} 分钟${covered}` });
+    }
+    lines.push({ label: "迟到早退合计", formula: `迟到 ${minutesText(lateMin)} + 早退 ${minutesText(earlyMin)} = ${minutesText(total)} 分钟` });
+    formulaLine(lateLabel, `max(0, ${minutesText(total)} − 30 分钟豁免) = 扣 ${minutesText(Math.max(0, total - 30))} 分钟 × 10`, Math.max(0, total - 30) * 10, numeric(p.late_deduction));
+  } else if (hasSnapshot) {
+    formulaLine(lateLabel, `累计迟到 ${quantity(c.late_minutes)} 分钟；max(0, ${quantity(c.late_minutes)} − 30 分钟豁免) × 10`, Math.max(0, c.late_minutes - 30) * 10, numeric(p.late_deduction));
+  } else lines.push({ label: lateLabel, formula: "历史未保存精确累计分钟及适用规则，展示原工资单金额", amount: numeric(p.late_deduction) });
   const leaves = Array.isArray(summary.leave_details) ? summary.leave_details : [];
   for (const [sick, label, field] of [[false, "事假及其他请假扣款", "personal_leave_deduction"], [true, "病假扣款", "sick_leave_deduction"]] as const) {
     const records = leaves.filter((l: any) => l && (l.type === "病假") === sick);
@@ -102,7 +125,7 @@ export function buildPayslipBreakdown(p: BreakdownPayslip) {
   else lines.push({ label: "缺勤扣款", formula: "历史未保存缺勤天数及适用日薪，展示原工资单金额", amount: numeric(p.absence_deduction) });
   lines.push({ label: "功过扣款", formula: "工资单记录金额", amount: numeric(p.demerit_deduction) },
     { label: "预扣税", formula: "手动项，工资单记录金额", amount: numeric(p.withholding_tax) },
-    { label: "扣除合计", formula: "社保 + 迟到 + 事假及其他请假 + 病假 + 缺勤 + 功过扣款 + 预扣税", amount: deduction });
+    { label: "扣除合计", formula: `社保 + ${lateLabel === "迟到扣款" ? "迟到" : "迟到早退"} + 事假及其他请假 + 病假 + 缺勤 + 功过扣款 + 预扣税`, amount: deduction });
   sections.push({ title: "扣除明细", lines });
   sections.push({ title: "实发", lines: [{ label: "实发工资", formula: `收入合计 ${money(income)} − 扣除合计 ${money(deduction)}`, amount: net }] });
   return { sections, income, deduction, net, note: hasSnapshot ? "金额单位：泰铢。费率展示至6位小数，计算使用完整精度，金额保留2位小数。" : "历史工资单缺少完整计算快照，保留原金额，不按新规则重算；新生成或刷新草稿后会保存完整计算依据。" };

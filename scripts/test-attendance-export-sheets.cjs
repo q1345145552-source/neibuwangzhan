@@ -8,7 +8,10 @@ function createExportHarness(source,options={}){
  let actor={id:1,name:'老板',role:'admin'},reads=0;const db={prepare(sql){reads++;return native.prepare(sql);}};
  const time=loadSource(fs.readFileSync(path.join(root,'src/lib/time.ts'),'utf8'),{});
  const notes=loadSource(fs.readFileSync(path.join(root,'src/lib/attendance-sick-notes.ts'),'utf8'),{'node:crypto':require('node:crypto'),'node:fs':fs,'node:fs/promises':options.fileSystem||require('node:fs/promises'),'node:os':{tmpdir:()=>options.tempDir||'/tmp/attendance-export-no-fixtures'},'node:path':path,'@/lib/uploads':{uploadsDir:options.uploadsDir||'/tmp/attendance-export-no-fixtures/uploads'}});
- const route=loadSource(source||fs.readFileSync(path.join(root,'src/app/api/attendance/export/route.ts'),'utf8'),{'next/server':{NextResponse:Response},'@/lib/db':{getDb:()=>db},'@/lib/auth':{verifyAuth:async()=>actor,isStaff:a=>['admin','employee'].includes(a.role)},'@/lib/time':time,'@/lib/attendance-sick-notes':notes,xlsx:XLSX});
+ // 第39轮：考勤汇总导出 2026-12 起用 lib/payslips 的迟到/早退口径（真实函数）。这里的员工表是精简版（只有姓名/角色/状态，没有入职离职日期），
+ // 在职区间按整月（和真实函数对空入职/离职日期的结果一样），其余照原样。
+ const payslipsReal=loadSource(fs.readFileSync(path.join(root,'src/lib/payslips.ts'),'utf8'),{'./workday':loadSource(fs.readFileSync(path.join(root,'src/lib/workday.ts'),'utf8'),{}),'./commission-payslips':{refreshCommissionPayslips(){}},'./payslip-lock':{isPayslipMonthLocked:()=>false}});const payslips={...payslipsReal,employmentWindowByName:()=>null};
+ const route=loadSource(source||fs.readFileSync(path.join(root,'src/app/api/attendance/export/route.ts'),'utf8'),{'next/server':{NextResponse:Response},'@/lib/db':{getDb:()=>db},'@/lib/auth':{verifyAuth:async()=>actor,isStaff:a=>['admin','employee'].includes(a.role)},'@/lib/time':time,'@/lib/attendance-sick-notes':notes,'@/lib/payslips':payslips,xlsx:XLSX});
  return{native,route,time,setActor(value){actor=value;},get reads(){return reads;},async call(type='detail',month='2026-10'){return route.GET(new Request(`http://fixture/api/attendance/export?type=${type}&month=${month}`));}};
 }
 const matrix=sheet=>XLSX.utils.sheet_to_json(sheet,{header:1,defval:'',blankrows:true});

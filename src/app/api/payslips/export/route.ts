@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { verifyAuth } from "@/lib/auth";
 import { refreshCommissionPayslips } from "@/lib/commission-payslips";
-import { buildPayslipBreakdown } from "@/lib/payslip-breakdown";
+import { buildPayslipBreakdown, lateDeductionLabel } from "@/lib/payslip-breakdown";
 import * as XLSX from "xlsx";
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -74,7 +74,7 @@ export async function GET(req: NextRequest) {
       [],
       ["扣除"],
       ["社保", round2(social)],
-      ["迟到扣款", round2(late)],
+      [lateDeductionLabel(p.month), round2(late)],
       ["事假及其他请假扣款", round2(personal)],
       ["病假扣款", round2(sick)],
       ["缺勤扣款", round2(absence)],

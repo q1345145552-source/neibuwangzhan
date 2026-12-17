@@ -4,6 +4,7 @@ import { verifyAuth, isStaff } from "@/lib/auth";
 import { bangkokToday, bangkokLastDayOfMonth, toThaiTimeOnly, bangkokTimeToUtc } from "@/lib/time";
 import * as XLSX from "xlsx";
 import { attendanceSickNotes, sickNotesZip } from "@/lib/attendance-sick-notes";
+import { EARLY_LEAVE_MONTH, employmentWindowByName, lateMinutesForMonth, earlyLeaveForMonth, lateEarlyDeduction } from "@/lib/payslips";
 
 // GET /api/attendance/export?type=detail|summary&month=YYYY-MM
 // 仅管理员可导出（员工不可见按钮、也无法调用此接口）
@@ -36,7 +37,16 @@ export async function GET(req: NextRequest) {
   if (isSummary) {
     const header = ["员工", "总出勤天数", "迟到次数", "请假天数", "病假天数", "事假天数"];
     const rows = buildSummaryRows(db, employees, month, y, m, from, to, lastDay);
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([header, ...rows]), "月度汇总");
+    if (month >= EARLY_LEAVE_MONTH) {
+      // 第39轮：2026-12 起追加迟到/早退分钟、合计和迟到早退扣款（和工资条同一套口径），另附每天的早退明细
+      const extra = buildLateEarlyRows(db, employees, month);
+      header.push("迟到分钟", "早退分钟", "迟到早退合计分钟", "迟到早退扣款(铢)");
+      rows.forEach((row, i) => row.push(...extra.totals[i]));
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([header, ...rows]), "月度汇总");
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["员工", "日期", "下班打卡", "早退分钟", "请假盖住分钟(不算)"], ...extra.earlyRows]), "早退明细");
+    } else {
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([header, ...rows]), "月度汇总");
+    }
   } else {
     const header = ["日期", "签到时间", "签退时间", "工作小时数", "请假类型"];
     // 原明细仍按员工顺序、每人 lastDay 行生成；仅拆分工作表并去掉重复的员工列。
@@ -134,6 +144,22 @@ function buildDetailRows(
     }
   }
   return rows;
+}
+
+const round1 = (n: number) => Math.round(n * 10) / 10;
+
+/** 2026-12 起：每人迟到/早退分钟、合计、扣款 + 每天早退明细（共用 lib/payslips 的口径，和工资条一致） */
+function buildLateEarlyRows(db: ReturnType<typeof getDb>, employees: { name: string }[], month: string) {
+  const totals: (string | number)[][] = [];
+  const earlyRows: (string | number)[][] = [];
+  for (const emp of employees) {
+    const employment = employmentWindowByName(db, emp.name, month);
+    const late = lateMinutesForMonth(db, emp.name, month, employment);
+    const early = earlyLeaveForMonth(db, emp.name, month, employment);
+    totals.push([round1(late.total), round1(early.total), round1(late.total + early.total), lateEarlyDeduction(late.total, early.total)]);
+    for (const d of early.days) earlyRows.push([emp.name, d.date, d.check_out, d.minutes, d.leave_minutes]);
+  }
+  return { totals, earlyRows };
 }
 
 /** 汇总导出：每个员工一行（出勤天数/迟到/请假天数/病假/事假），口径与考勤月度汇总一致 */

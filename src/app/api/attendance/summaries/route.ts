@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getDb, logOperation } from "@/lib/db";
 import { verifyAuth, isStaff } from "@/lib/auth";
 import { readJson } from "@/lib/req";
-import { employmentWindow } from "@/lib/payslips";
+import { employmentWindow, EARLY_LEAVE_MONTH, lateMinutesForMonth, earlyLeaveForMonth } from "@/lib/payslips";
 
 const MONTH_RE = /^\d{4}-\d{2}$/;
 
@@ -125,8 +125,8 @@ export async function POST(req: NextRequest) {
       ).all(e.name, `${month}%`) as { date: string; check_in: string; check_out: string; work_hours: number }[];
       const attRows = employment ? allAttRows.filter(a => a.date >= employment.from && a.date <= employment.to) : allAttRows;
       const attendanceDays = attRows.length;
-      const lateDetails: { date: string; minutes: number }[] = [];
-      const earlyDetails: { date: string; minutes: number }[] = [];
+      let lateDetails: { date: string; minutes: number; exact_minutes?: number }[] = [];
+      let earlyDetails: { date: string; minutes: number; exact_minutes?: number; check_out?: string; leave_minutes?: number }[] = [];
       let workHours = 0;
       for (const a of attRows) {
         const lm = lateMinutesFromUtc(a.check_in);
@@ -134,6 +134,12 @@ export async function POST(req: NextRequest) {
         const em = earlyMinutesFromUtc(a.check_out);
         if (em > 0) earlyDetails.push({ date: a.date, minutes: Math.round(em * 10) / 10 });
         workHours += Number(a.work_hours) || 0;
+      }
+      // 第39轮：2026-12 起迟到/早退和工资条同一套口径（共用 lib/payslips 的函数），明细带精确分钟，
+      // 页面/导出据此算「迟到 + 早退 = 合计、扣多少」；2026-11 及以前保持上面的旧口径不变。
+      if (month >= EARLY_LEAVE_MONTH) {
+        lateDetails = lateMinutesForMonth(db, e.name, month, employment).days;
+        earlyDetails = earlyLeaveForMonth(db, e.name, month, employment).days;
       }
       workHours = Math.round(workHours * 10) / 10;
 

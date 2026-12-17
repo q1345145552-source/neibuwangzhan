@@ -1,6 +1,7 @@
 "use client";
 
 import { PayslipBreakdown } from "@/components/payslip-breakdown";
+import { lateDeductionLabel, LATE_EARLY_LABEL_MONTH } from "@/lib/payslip-breakdown";
 import { useState, useEffect, useRef } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
@@ -76,7 +77,35 @@ function GoSetRate() {
   return <Link href={RATE_SETTINGS_HREF} className="ml-1 font-medium text-[var(--primary)] underline underline-offset-2">去设汇率</Link>;
 }
 
-interface LateDetail { date: string; minutes: number; }
+interface LateDetail { date: string; minutes: number; exact_minutes?: number; check_out?: string; leave_minutes?: number; }
+
+// 第39轮：2026-12 起早退并入迟到扣款（迟到 + 早退合计，前 30 分钟豁免，超出每分钟 10 铢），和后端 lib/payslips 一致
+const EARLY_LEAVE_MONTH = LATE_EARLY_LABEL_MONTH;
+function sumMinutes(list: LateDetail[]): number {
+  return list.reduce((a, l) => a + (typeof l.exact_minutes === "number" ? l.exact_minutes : l.minutes || 0), 0);
+}
+const fmtMinutes = (m: number) => String(Math.round(m * 10) / 10);
+function lateEarlyTotals(lates: LateDetail[], earlies: LateDetail[]) {
+  const late = sumMinutes(lates), early = sumMinutes(earlies), total = late + early;
+  const deduct = Math.round(Math.max(0, total - 30) * 10 * 100) / 100;
+  return { late, early, total, deduct };
+}
+function earlyDayText(l: LateDetail): string {
+  const covered = l.leave_minutes && l.leave_minutes > 0 ? `（请假盖住 ${l.leave_minutes} 分钟不算）` : "";
+  return `${l.check_out ? `${l.check_out} 下班，` : ""}早退 ${l.minutes} 分钟${covered}`;
+}
+function LateEarlyTotals({ lates, earlies, attr }: { lates: LateDetail[]; earlies: LateDetail[]; attr: string }) {
+  const t = lateEarlyTotals(lates, earlies);
+  return (
+    <div data-late-early-totals={attr} className="mt-2 grid grid-cols-4 gap-2 rounded-md border border-[var(--border)] bg-[var(--muted)]/30 px-2 py-2 text-center">
+      <div><p className="text-xs text-[var(--muted-foreground)]">迟到</p><p className="text-sm font-semibold tabular-nums text-[var(--foreground)]">{fmtMinutes(t.late)} 分</p></div>
+      <div><p className="text-xs text-[var(--muted-foreground)]">早退</p><p className="text-sm font-semibold tabular-nums text-[var(--foreground)]">{fmtMinutes(t.early)} 分</p></div>
+      <div><p className="text-xs text-[var(--muted-foreground)]">合计</p><p className="text-sm font-semibold tabular-nums text-[var(--foreground)]">{fmtMinutes(t.total)} 分</p></div>
+      <div><p className="text-xs text-[var(--muted-foreground)]">扣款</p><p className="text-sm font-semibold tabular-nums text-[var(--destructive)]">{t.deduct.toFixed(2)} 铢</p></div>
+      <p className="col-span-4 text-xs text-[var(--muted-foreground)]">迟到 + 早退合计，前 30 分钟豁免，超出每分钟扣 10 铢</p>
+    </div>
+  );
+}
 interface LeaveDetail { type: string; days: number; hours: number; has_certificate: boolean; pay_status?: string; images: string[]; }
 interface AttendanceSummary {
   id: number;
@@ -558,7 +587,7 @@ export default function PayslipsPage() {
               </div>
             )}
             <p className="text-xs text-[var(--muted-foreground)]">{month < "2026-12" ? "保存「工资设置」后，该员工所有月份的草稿 / 打回工资单会自动刷新自动项，无需重新生成。奖金、佣金、加班费、预扣税不变；待确认 / 已确认 / 已发放的工资单不变。" : "保存「工资设置」后，草稿 / 打回工资单会自动刷新自动项。佣金由返佣自动计算，缺少汇率的流水暂不计入。奖金、加班费、预扣税不变；待确认 / 已确认 / 已发放的工资单不变。"}</p>
-            <p className="text-xs text-[var(--muted-foreground)]">日薪＝总工资÷30，时薪＝日薪÷8；每月迟到前30分钟豁免，超出部分每分钟扣10铢。请假是否扣款以审批的带薪标记为准，病假证明仅作核查留档。</p>
+            <p className="text-xs text-[var(--muted-foreground)]">日薪＝总工资÷30，时薪＝日薪÷8；{month >= EARLY_LEAVE_MONTH ? "每月迟到分钟和早退分钟（工作日 17:00 前下班打卡，批准请假盖住的时段不算）加在一起，前30分钟豁免，超出部分每分钟扣10铢。" : "每月迟到前30分钟豁免，超出部分每分钟扣10铢。"}请假是否扣款以审批的带薪标记为准，病假证明仅作核查留档。</p>
 
             {loading ? (
               <div className="py-12 text-center text-sm text-[var(--muted-foreground)]">加载中…</div>
@@ -582,7 +611,7 @@ export default function PayslipsPage() {
                         <th className="py-3 px-3 text-right text-xs font-medium">功过收入</th>
                         <th className="py-3 px-3 text-right text-xs font-medium">收入合计</th>
                         <th className="py-3 px-3 text-right text-xs font-medium">社保</th>
-                        <th className="py-3 px-3 text-right text-xs font-medium">迟到</th>
+                        <th className="py-3 px-3 text-right text-xs font-medium">{month >= EARLY_LEAVE_MONTH ? "迟到早退" : "迟到"}</th>
                         <th className="py-3 px-3 text-right text-xs font-medium">事假及其他请假</th>
                         <th className="py-3 px-3 text-right text-xs font-medium">病假</th>
                         <th className="py-3 px-3 text-right text-xs font-medium">缺勤</th>
@@ -669,6 +698,7 @@ export default function PayslipsPage() {
             {detail && (() => {
               const s = (() => { try { return JSON.parse(detail.summary || "{}"); } catch { return {}; } })();
               const lates: { date: string; minutes: number }[] = Array.isArray(s.late_details) ? s.late_details : [];
+              const slipEarlies: LateDetail[] | null = Array.isArray(s.early_details) ? s.early_details : null;
               const leaves: LeaveDetail[] = Array.isArray(s.leave_details) ? s.leave_details : [];
               return (
                 <div style={detailViewport ? { left: detailViewport.left, top: detailViewport.top, width: detailViewport.width, height: detailViewport.height, right: "auto", bottom: "auto" } : undefined} className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setDetail(null)}>
@@ -730,7 +760,7 @@ export default function PayslipsPage() {
                       </div>
 
                       <div className="mt-3 space-y-1">
-                        {[["社保", detail.social_security], ["迟到扣款", detail.late_deduction], ["事假及其他请假扣款", detail.personal_leave_deduction], ["病假扣款", detail.sick_leave_deduction], ["缺勤扣款", detail.absence_deduction], ["功过扣款", detail.demerit_deduction], ["预扣税", detail.withholding_tax]].map(([label, val]) => (
+                        {[["社保", detail.social_security], [lateDeductionLabel(detail.month), detail.late_deduction], ["事假及其他请假扣款", detail.personal_leave_deduction], ["病假扣款", detail.sick_leave_deduction], ["缺勤扣款", detail.absence_deduction], ["功过扣款", detail.demerit_deduction], ["预扣税", detail.withholding_tax]].map(([label, val]) => (
                           <div key={String(label)} className="flex justify-between text-sm">
                             <span className="text-[var(--muted-foreground)]">{label}</span>
                             <span className="tabular-nums text-[var(--foreground)]">{n(val).toFixed(2)}</span>
@@ -763,6 +793,24 @@ export default function PayslipsPage() {
                             <p key={i} className="text-xs text-[var(--foreground)]"><span className="text-amber-600">{l.date}</span> 迟到 {l.minutes} 分钟</p>
                           ))}
                         </div>
+                      )}
+
+                      {slipEarlies && (
+                        <>
+                          <p className="mt-2 text-xs font-medium text-[var(--muted-foreground)]">早退明细</p>
+                          {slipEarlies.length === 0 ? (
+                            <p className="text-xs text-[var(--muted-foreground)]">无早退</p>
+                          ) : (
+                            <div data-payslip-early-details className="space-y-0.5">
+                              {slipEarlies.map((l, i) => (
+                                <p key={i} className="text-xs text-[var(--foreground)]"><span className="text-[var(--warning)]">{l.date}</span> {earlyDayText(l)}</p>
+                              ))}
+                            </div>
+                          )}
+                          {typeof s.calculation?.early_minutes === "number" && typeof s.calculation?.late_minutes === "number" && (
+                            <LateEarlyTotals attr="payslip" lates={[{ date: "", minutes: s.calculation.late_minutes, exact_minutes: s.calculation.late_minutes }]} earlies={[{ date: "", minutes: s.calculation.early_minutes, exact_minutes: s.calculation.early_minutes }]} />
+                          )}
+                        </>
                       )}
 
                       <p className="mt-2 text-xs font-medium text-[var(--muted-foreground)]">请假明细</p>
@@ -835,6 +883,7 @@ export default function PayslipsPage() {
                       <th className="py-3 px-4 text-center text-xs font-medium">缺勤</th>
                       <th className="py-3 px-4 text-center text-xs font-medium">迟到</th>
                       <th className="py-3 px-4 text-center text-xs font-medium">早退</th>
+                      {month >= EARLY_LEAVE_MONTH && <th className="py-3 px-4 text-center text-xs font-medium">迟到早退合计 / 扣款</th>}
                       <th className="py-3 px-4 text-center text-xs font-medium">工作时间</th>
                       <th className="py-3 px-4 text-right text-xs font-medium">操作</th>
                     </tr>
@@ -844,8 +893,10 @@ export default function PayslipsPage() {
                       const lates = parseJson<LateDetail[]>(s.late_details, []);
                       const earlies = parseJson<LateDetail[]>(s.early_details, []);
                       const leaves = parseJson<LeaveDetail[]>(s.leave_details, []);
-                      const lateMins = lates.reduce((a, l) => a + l.minutes, 0);
-                      const earlyMins = earlies.reduce((a, l) => a + l.minutes, 0);
+                      const newRule = s.month >= EARLY_LEAVE_MONTH;
+                      const totals = lateEarlyTotals(lates, earlies);
+                      const lateMins = newRule ? fmtMinutes(totals.late) : lates.reduce((a, l) => a + l.minutes, 0);
+                      const earlyMins = newRule ? fmtMinutes(totals.early) : earlies.reduce((a, l) => a + l.minutes, 0);
                       const leaveDays = leaves.reduce((a, l) => a + (l.days || 0), 0);
                       return (
                         <tr key={s.id} className="border-b border-[var(--border)] last:border-0 hover:bg-[var(--muted)]/20">
@@ -865,6 +916,11 @@ export default function PayslipsPage() {
                           <td className={cn("py-3 px-4 text-center tabular-nums", earlies.length > 0 ? "text-orange-600" : "text-[var(--muted-foreground)]")}>
                             {earlies.length > 0 ? `${earlies.length} 次 · ${earlyMins} 分` : "—"}
                           </td>
+                          {month >= EARLY_LEAVE_MONTH && (
+                            <td data-late-early-cell={s.employee_name} className="py-3 px-4 text-center tabular-nums text-[var(--foreground)]">
+                              {newRule ? `${fmtMinutes(totals.total)} 分 · 扣 ${totals.deduct.toFixed(2)} 铢` : "—"}
+                            </td>
+                          )}
                           <td className="py-3 px-4 text-center tabular-nums">{(s.work_hours || 0)} 小时</td>
                           <td className="py-3 px-4 text-right">
                             <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => setAttDetail(s)}>查看详情</Button>
@@ -907,6 +963,7 @@ export default function PayslipsPage() {
                     </div>
                   </div>
                   <p className="mt-2 text-center text-xs text-[var(--muted-foreground)]">工作时间 {(attDetail.work_hours || 0)} 小时</p>
+                  {attDetail.month >= EARLY_LEAVE_MONTH && <LateEarlyTotals attr="summary" lates={attLates} earlies={attEarlies} />}
                 </div>
 
                 <div className="mb-3">
@@ -932,7 +989,7 @@ export default function PayslipsPage() {
                     <div className="space-y-1">
                       {attEarlies.map((l, i) => (
                         <p key={i} className="text-sm text-[var(--foreground)]">
-                          <span className="text-orange-600">{l.date}</span> 早退 {l.minutes} 分钟
+                          <span className="text-orange-600">{l.date}</span> {attDetail.month >= EARLY_LEAVE_MONTH ? earlyDayText(l) : `早退 ${l.minutes} 分钟`}
                         </p>
                       ))}
                     </div>
