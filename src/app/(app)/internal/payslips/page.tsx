@@ -35,13 +35,13 @@ interface Payslip {
   lock_state?: LockState;
 }
 
-// 第37轮：11 月及以前的工资条锁住；lock_state 由管理员列表接口带回，没带时按月份推断
+// 第37轮：10 月及以前的工资条锁住；lock_state 由管理员列表接口带回，没带时按月份推断
 type LockState = "open" | "locked" | "unlocked";
 interface LockLog {
   id: number; action: "解锁" | "修改" | "锁上"; actor_name: string; reason: string;
   field_label: string; old_value: number | null; new_value: number | null; created_at: string;
 }
-const LOCK_BEFORE_MONTH = "2026-12";
+const LOCK_BEFORE_MONTH = "2026-11";
 function lockStateOf(p: Pick<Payslip, "month" | "lock_state">): LockState {
   if (p.lock_state) return p.lock_state; // 以接口为准
   return p.month < LOCK_BEFORE_MONTH ? "locked" : "open"; // 详情链接接口没带时按月份推断，打开详情后会拉真实状态
@@ -49,7 +49,7 @@ function lockStateOf(p: Pick<Payslip, "month" | "lock_state">): LockState {
 function LockBadge({ state }: { state: LockState }) {
   if (state === "open") return null;
   return state === "locked" ? (
-    <span data-lock-badge="locked" title="11 月及以前的工资已经发过，锁住了" className="ml-1.5 inline-flex items-center gap-0.5 rounded-full bg-[var(--muted)] px-1.5 py-0.5 align-middle text-[0.65rem] font-medium text-[var(--muted-foreground)]">
+    <span data-lock-badge="locked" title="10 月及以前的工资已经发过，锁住了" className="ml-1.5 inline-flex items-center gap-0.5 rounded-full bg-[var(--muted)] px-1.5 py-0.5 align-middle text-[0.65rem] font-medium text-[var(--muted-foreground)]">
       <Lock className="size-3" />已锁
     </span>
   ) : (
@@ -137,7 +137,7 @@ export default function PayslipsPage() {
     return () => { viewport.removeEventListener("resize", update); viewport.removeEventListener("scroll", update); };
   }, [detail]);
 
-  // 打开 11 月及以前工资条的详情时，拉这张的锁状态和记录
+  // 打开 10 月及以前工资条的详情时，拉这张的锁状态和记录
   const detailId = detail?.id;
   const detailMonth = detail?.month;
   useEffect(() => {
@@ -610,7 +610,7 @@ export default function PayslipsPage() {
                       <div data-payslip-lock-panel={detail.id} className="mb-4 rounded-lg border border-[var(--border)] bg-[var(--muted)]/30 p-3">
                         {lockStateOf(detail) === "locked" ? (
                           <>
-                            <p className="text-sm text-[var(--foreground)]">这张是 11 月及以前的工资，已经发过了，锁住不能改。真要改，写清原因再解锁这一张。</p>
+                            <p className="text-sm text-[var(--foreground)]">这张是 10 月及以前的工资，已经发过了，锁住不能改。真要改，写清原因再解锁这一张。</p>
                             <textarea value={lockReason} onChange={(e) => setLockReasonFor({ id: detail.id, text: e.target.value })} maxLength={500} rows={2} placeholder="为什么要改？比如：奖金当时漏算了 500" aria-label="解锁原因" className="mt-2 w-full rounded-md border border-[var(--border)] bg-[var(--background)] px-2 py-1.5 text-base text-[var(--foreground)] outline-none focus:border-[var(--ring)]" />
                             <Button size="sm" className="mt-2" disabled={lockBusy || !lockReason.trim()} onClick={() => lockAction(detail, "unlock")}>{lockBusy ? "处理中…" : "解锁这一张"}</Button>
                           </>

@@ -13,7 +13,7 @@ const check = require('../src/lib/commissions.ts').runCommissionCheck;
 const { mutateCommission, readCommissionOverview: overview } = require('../src/lib/commission-overview.ts');
 const { refreshCommissionPayslips: refresh, convertCommissionCents } = require('../src/lib/commission-payslips.ts');
 const breakdown = require('../src/lib/payslip-breakdown.ts').buildPayslipBreakdown;
-const routes = { slips: require('../src/app/api/payslips/route.ts'), flow: require('../src/app/api/payslips/flow/route.ts'), lock: require('../src/app/api/payslips/lock/route.ts'), settings: require('../src/app/api/internal/commission-settings/route.ts'), check: require('../src/app/api/internal/commission-settings/check/route.ts'), export: require('../src/app/api/payslips/export/route.ts') };
+const routes = { slips: require('../src/app/api/payslips/route.ts'), flow: require('../src/app/api/payslips/flow/route.ts'), settings: require('../src/app/api/internal/commission-settings/route.ts'), check: require('../src/app/api/internal/commission-settings/check/route.ts'), export: require('../src/app/api/payslips/export/route.ts') };
 if (worker) {
   (async () => {
     const token = await signToken(db.prepare("SELECT * FROM employees WHERE name='工资管理员'").get());
@@ -58,14 +58,12 @@ async function main() {
     check(Date.parse('2026-12-02T00:00:00Z'));
     const originalRows = sourceSnapshot();
     let legacyBefore;
-    await group('02 12月API拒绝手填；11月锁住（第37轮），老板解锁后才能手填并保持旧明细', async () => {
+    await group('02 12月API拒绝手填；11月仍可手填并保持旧明细', async () => {
       await generate('2026-12');
       const p=slip(), before={...p};
       for(const commission of [1,-1,0,'',null]) await call('slips','PATCH',{id:p.id,commission},'','admin',400);
       assert.deepEqual(slip(),before);
-      const old=slip(employee,'2026-11'); await call('slips','PATCH',{id:old.id,commission:678.90},'','admin',423);
-      await call('lock','POST',{id:old.id,action:'unlock',reason:'补录11月佣金'}); await call('slips','PATCH',{id:old.id,commission:678.90}); await call('lock','POST',{id:old.id,action:'lock'});
-      await call('slips','PATCH',{id:old.id,commission:1},'','admin',423);
+      const old=slip(employee,'2026-11'); await call('slips','PATCH',{id:old.id,commission:678.90});
       assert.equal(slip(employee,'2026-11').commission,678.90); assert.equal(slip(employee,'2026-11').summary,'{"legacy":true}');
       legacyBefore=historical();
     });

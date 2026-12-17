@@ -3,14 +3,14 @@ import type Database from "better-sqlite3";
 type Db = Database.Database;
 
 /**
- * 第37轮：2026-11 及以前的工资条一律锁住（已经实发过）。
+ * 第37轮：2026-10 及以前的工资条一律锁住（线下已经实发过；老板定：11 月照旧规则在系统里发，12 月起新规则）。
  * - 锁住：不能改任何数字/状态，不能删，重新生成不动。
  * - 老板对某一张点「解锁」（必须写原因）后，只能改这一张的奖金/佣金/加班费/预扣税，状态仍不能动；改完手动「锁上」。
  * - 解锁、修改、锁上都记进 payslip_lock_logs（只增不删，库里有触发器挡住改/删）。
  * - 是否解锁中不另存：看这张工资条最后一条「解锁/锁上」记录是哪个。
  * 数据库里另有触发器兜底（见 db.ts「工资条锁」），就算有漏掉的入口也写不进去。
  */
-export const PAYSLIP_LOCK_BEFORE_MONTH = "2026-12";
+export const PAYSLIP_LOCK_BEFORE_MONTH = "2026-11";
 
 /** 解锁后允许改的数字（和 PATCH 能改的字段一致）。 */
 export const PAYSLIP_UNLOCKED_FIELDS: readonly [string, string][] = [
@@ -40,19 +40,19 @@ export function payslipLockState(db: Db, slip: { id: number; month: string }): P
   return isPayslipUnlocked(db, slip.id) ? "unlocked" : "locked";
 }
 
-/** 能不能改数字：12月起照旧规则（由调用方再判断状态），11月及以前只有解锁中的那一张能改。 */
+/** 能不能改数字：11月起照旧规则（由调用方再判断状态），10月及以前只有解锁中的那一张能改。 */
 export function canEditPayslipAmounts(db: Db, slip: { id: number; month: string }): boolean {
   return payslipLockState(db, slip) !== "locked";
 }
 
-/** 状态、删除、重新生成：11月及以前一律不行，解锁中也不行。 */
+/** 状态、删除、重新生成：10月及以前一律不行，解锁中也不行。 */
 export function canChangePayslipStatus(slip: { month: string }): boolean {
   return !isPayslipMonthLocked(slip.month);
 }
 
-export const PAYSLIP_LOCKED_MESSAGE = "这张工资条是 11 月及以前的，已经发过工资，锁住了，不能改。要改请老板先解锁这一张";
-export const PAYSLIP_LOCKED_STATUS_MESSAGE = "11 月及以前的工资条已锁住，状态不能改，也不能删";
-export const PAYSLIP_LOCKED_MONTH_MESSAGE = "11 月及以前的工资条已锁住，不能重新生成";
+export const PAYSLIP_LOCKED_MESSAGE = "这张工资条是 10 月及以前的，已经发过工资，锁住了，不能改。要改请老板先解锁这一张";
+export const PAYSLIP_LOCKED_STATUS_MESSAGE = "10 月及以前的工资条已锁住，状态不能改，也不能删";
+export const PAYSLIP_LOCKED_MONTH_MESSAGE = "10 月及以前的工资条已锁住，不能重新生成";
 
 export type PayslipLockLog = {
   id: number; payslip_id: number; month: string; employee_name: string;

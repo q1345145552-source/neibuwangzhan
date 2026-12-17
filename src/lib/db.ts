@@ -2903,7 +2903,7 @@ function initTables(database: Database.Database) {
   try { database.exec("ALTER TABLE payslips ADD COLUMN reject_reason TEXT DEFAULT ''"); } catch {}
   try { database.exec("ALTER TABLE payslips ADD COLUMN summary TEXT DEFAULT '{}'"); } catch {}
 
-  // 工资条锁（第37轮）：2026-11 及以前的工资条锁住；解锁/修改/锁上记录只增不删。判断逻辑在 src/lib/payslip-lock.ts。
+  // 工资条锁（第37轮）：2026-10 及以前的工资条锁住；解锁/修改/锁上记录只增不删。判断逻辑在 src/lib/payslip-lock.ts。
   // 触发器兜底：锁住的不能改不能删；解锁中的只能改 奖金/佣金/加班费/预扣税，其余字段（含状态）一律不能动。
   // <payslip-lock-schema>
   database.exec(`
@@ -2923,15 +2923,20 @@ function initTables(database: Database.Database) {
       created_at TEXT DEFAULT (datetime('now'))
     );
     CREATE INDEX IF NOT EXISTS idx_payslip_lock_logs_payslip ON payslip_lock_logs(payslip_id, id);
-    CREATE TRIGGER IF NOT EXISTS payslip_lock_logs_no_update BEFORE UPDATE ON payslip_lock_logs
+    -- 先删再建：以后改触发器定义（比如锁止月份），已有的库也能拿到新版本
+    DROP TRIGGER IF EXISTS payslip_lock_logs_no_update;
+    DROP TRIGGER IF EXISTS payslip_lock_logs_no_delete;
+    DROP TRIGGER IF EXISTS payslips_locked_no_delete;
+    DROP TRIGGER IF EXISTS payslips_locked_no_update;
+    CREATE TRIGGER payslip_lock_logs_no_update BEFORE UPDATE ON payslip_lock_logs
     BEGIN SELECT RAISE(ABORT, '工资条锁记录不能修改'); END;
-    CREATE TRIGGER IF NOT EXISTS payslip_lock_logs_no_delete BEFORE DELETE ON payslip_lock_logs
+    CREATE TRIGGER payslip_lock_logs_no_delete BEFORE DELETE ON payslip_lock_logs
     BEGIN SELECT RAISE(ABORT, '工资条锁记录不能删除'); END;
-    CREATE TRIGGER IF NOT EXISTS payslips_locked_no_delete BEFORE DELETE ON payslips
-    WHEN OLD.month < '2026-12'
-    BEGIN SELECT RAISE(ABORT, '11 月及以前的工资条已锁住，不能删除'); END;
-    CREATE TRIGGER IF NOT EXISTS payslips_locked_no_update BEFORE UPDATE ON payslips
-    WHEN OLD.month < '2026-12' AND (
+    CREATE TRIGGER payslips_locked_no_delete BEFORE DELETE ON payslips
+    WHEN OLD.month < '2026-11'
+    BEGIN SELECT RAISE(ABORT, '10 月及以前的工资条已锁住，不能删除'); END;
+    CREATE TRIGGER payslips_locked_no_update BEFORE UPDATE ON payslips
+    WHEN OLD.month < '2026-11' AND (
       (SELECT action FROM payslip_lock_logs WHERE payslip_id = OLD.id AND action IN ('解锁','锁上') ORDER BY id DESC LIMIT 1) IS NOT '解锁'
       OR NEW.id IS NOT OLD.id OR NEW.employee_id IS NOT OLD.employee_id OR NEW.employee_name IS NOT OLD.employee_name OR NEW.month IS NOT OLD.month
       OR NEW.base_salary IS NOT OLD.base_salary OR NEW.diligence_bonus IS NOT OLD.diligence_bonus OR NEW.skill_allowance IS NOT OLD.skill_allowance
@@ -2940,7 +2945,7 @@ function initTables(database: Database.Database) {
       OR NEW.absence_deduction IS NOT OLD.absence_deduction OR NEW.demerit_deduction IS NOT OLD.demerit_deduction
       OR NEW.status IS NOT OLD.status OR NEW.reject_reason IS NOT OLD.reject_reason OR NEW.summary IS NOT OLD.summary OR NEW.created_at IS NOT OLD.created_at
     )
-    BEGIN SELECT RAISE(ABORT, '11 月及以前的工资条已锁住，不能修改'); END;
+    BEGIN SELECT RAISE(ABORT, '10 月及以前的工资条已锁住，不能修改'); END;
   `);
   // </payslip-lock-schema>
 

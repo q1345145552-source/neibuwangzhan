@@ -22,7 +22,7 @@ export async function POST(req: NextRequest) {
   const reason = String(body?.reason || "").trim();
   if (!Number.isInteger(id) || id <= 0) return NextResponse.json({ error: "缺少工资单" }, { status: 400 });
 
-  // 第37轮：11 月及以前的工资条已锁住，发送/确认/打回/发放一律不能改状态（老板解锁中也只能改数字）。
+  // 第37轮：10 月及以前的工资条已锁住，发送/确认/打回/发放一律不能改状态（老板解锁中也只能改数字）。
   const lockRef = db.prepare("SELECT month FROM payslips WHERE id = ?").get(id) as { month: string } | undefined;
   if (lockRef && !canChangePayslipStatus(lockRef)) return NextResponse.json({ error: PAYSLIP_LOCKED_STATUS_MESSAGE, locked: true }, { status: 423 });
 

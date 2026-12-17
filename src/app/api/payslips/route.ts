@@ -60,7 +60,7 @@ export async function POST(req: NextRequest) {
   if (month >= bangkokMonthKey()) {
     return NextResponse.json({ error: "当月还没结束，不能生成工资单，只能生成已过完的月份" }, { status: 400 });
   }
-  // 第37轮：11 月及以前的工资条已锁住，重新生成一张都不动（也不补新的）。
+  // 第37轮：10 月及以前的工资条已锁住，重新生成一张都不动（也不补新的）。
   if (isPayslipMonthLocked(month)) return NextResponse.json({ error: PAYSLIP_LOCKED_MONTH_MESSAGE, locked: true }, { status: 423 });
 
   // 谁出工资条：2026-11 及以前保持原规则（只出在职）；2026-12 起试用期、待离职、离职日期落在本月的也出。
@@ -124,7 +124,7 @@ export async function PATCH(req: NextRequest) {
 
   const existing = db.prepare("SELECT id, month, status FROM payslips WHERE id = ?").get(id) as { id: number; month: string; status: string } | undefined;
   if (!existing) return NextResponse.json({ error: "工资单不存在" }, { status: 404 });
-  // 第37轮：11 月及以前的工资条锁住，只有老板解锁中的那一张能改数字（状态不动）。
+  // 第37轮：10 月及以前的工资条锁住，只有老板解锁中的那一张能改数字（状态不动）。
   if (payslipLockState(db, existing) === "locked") return NextResponse.json({ error: PAYSLIP_LOCKED_MESSAGE, locked: true }, { status: 423 });
 
   if (existing.month >= AUTO_COMMISSION_MONTH && !["草稿", "打回"].includes(existing.status)) return NextResponse.json({ error: "已锁定的工资单不能修改" }, { status: 400 });
@@ -170,7 +170,7 @@ export async function DELETE(req: NextRequest) {
 
   const existing = db.prepare("SELECT id, month, status FROM payslips WHERE id = ?").get(id) as { id: number; month: string; status: string } | undefined;
   if (!existing) return NextResponse.json({ error: "工资单不存在" }, { status: 404 });
-  // 第37轮：11 月及以前的工资条一律不能删（解锁中也不行）。
+  // 第37轮：10 月及以前的工资条一律不能删（解锁中也不行）。
   if (isPayslipMonthLocked(existing.month)) return NextResponse.json({ error: PAYSLIP_LOCKED_STATUS_MESSAGE, locked: true }, { status: 423 });
   if (existing.status !== "草稿" && existing.status !== "打回") {
     return NextResponse.json({ error: "只有草稿或打回状态的工资单能删除" }, { status: 400 });
