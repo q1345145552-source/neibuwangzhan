@@ -25,6 +25,7 @@ const requiredKinds = {
   report: { icon: FileText, action: t.goReport },
   makeup: { icon: FileClock, action: t.goMakeup },
   payslip: { icon: Wallet, action: t.goPayslip },
+  checkout: { icon: Clock, action: t.goCheckout },
 } as const;
 
 // 文字向正文色混合：浅色模式更沉稳，深色模式更明亮；饱和标签仍使用原分类色。
@@ -238,7 +239,8 @@ function MyTodayContent() {
       <Section name="must_do" count={data.must_do.length} keepVisible={hasCompletedRecurring}><RowList>{data.must_do.map(item => item.kind === "recurring" ?
         <RecurringRow key={item.key} task={item} pending={pendingTask !== null} processing={pendingTask === item.task_id} onDone={canComplete ? () => void changeRecurring(item.task_id, true) : undefined} /> :
         <Row key={item.key} rowKey={item.key} href={item.href} icon={requiredKinds[item.kind].icon} action={requiredKinds[item.kind].action}
-          title={item.kind === "attendance" || item.kind === "report" ? t[item.kind] : <>{t[item.kind]} · {item.date}</>} />)}</RowList>
+          title={item.kind === "checkout" ? (item.yesterday ? t.checkoutYesterday : t.checkoutOn(item.date)) : item.kind === "attendance" || item.kind === "report" ? t[item.kind] : <>{t[item.kind]} · {item.date}</>}
+          detail={item.kind === "checkout" && item.pending ? <span data-checkout-pending>{t.checkoutPending}</span> : undefined} />)}</RowList>
         {hasCompletedRecurring && <div data-recurring-completed className="flex min-w-0 flex-wrap items-center gap-x-3 border-t border-[var(--border)] px-2 py-2 text-xs leading-5 text-[var(--muted-foreground)]">
           <span>{t.recurringCompleted}：</span>
           {data.recurring_done.map(task => <span key={task.task_id} data-completed-task={task.task_id} className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-x-2">

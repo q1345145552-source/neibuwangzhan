@@ -1,7 +1,7 @@
 "use client";
 
 import { PayslipBreakdown } from "@/components/payslip-breakdown";
-import { lateDeductionLabel, LATE_EARLY_LABEL_MONTH } from "@/lib/payslip-breakdown";
+import { lateDeductionLabel, LATE_EARLY_LABEL_MONTH, missingCheckoutDates } from "@/lib/payslip-breakdown";
 import { useState, useEffect, useRef } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { fetchWithAuth } from "@/lib/api";
 import { useAuth } from "@/components/auth-provider";
 import { cn, fileUrl, toThaiTime } from "@/lib/utils";
-import { ArrowLeft, Wallet, Calendar, ChevronLeft, ChevronRight, Download, X, Lock, LockOpen } from "lucide-react";
+import { ArrowLeft, Wallet, Calendar, ChevronLeft, ChevronRight, Download, X, Lock, LockOpen, Clock } from "lucide-react";
 
 interface Payslip {
   id: number;
@@ -56,6 +56,17 @@ function LockBadge({ state }: { state: LockState }) {
   ) : (
     <span data-lock-badge="unlocked" title="老板已解锁这一张，改完记得锁上" className="ml-1.5 inline-flex items-center gap-0.5 rounded-full border border-[var(--warning)] bg-[var(--warning)]/15 px-1.5 py-0.5 align-middle text-[0.65rem] font-medium text-[var(--foreground)]">
       <LockOpen className="size-3" />解锁中
+    </span>
+  );
+}
+
+// 第40轮：12 月起工资条 summary.missing_checkout 列出下班没打卡、没补卡的日子；列表上标出来，只提醒不扣钱。
+function MissingCheckoutBadge({ summary }: { summary: string }) {
+  const dates = missingCheckoutDates(summary);
+  if (!dates.length) return null;
+  return (
+    <span data-missing-checkout={dates.join(",")} title={`下班没打卡、没补卡：${dates.join("、")}（不扣钱，由老板决定）`} className="ml-1.5 inline-flex items-center gap-0.5 rounded-full border border-[var(--warning)] bg-[var(--warning)]/15 px-1.5 py-0.5 align-middle text-[0.65rem] font-medium text-[var(--foreground)]">
+      <Clock className="size-3" />{dates.length} 天没打下班卡
     </span>
   );
 }
@@ -625,7 +636,7 @@ export default function PayslipsPage() {
                     <tbody>
                       {payslips.map((p) => { const lock = lockStateOf(p); const frozen = lock === "locked"; const old = lock !== "open"; return (
                         <tr key={p.id} data-payslip-id={p.id} data-lock-state={lock} className={cn("border-b border-[var(--border)] last:border-0 hover:bg-[var(--muted)]/20", p.status === "打回" && "bg-red-500/[0.06]")}>
-                          <td className="py-2.5 px-4 font-medium whitespace-nowrap text-[var(--foreground)]">{p.employee_name}<LockBadge state={lock} /></td>
+                          <td className="py-2.5 px-4 font-medium whitespace-nowrap text-[var(--foreground)]">{p.employee_name}<LockBadge state={lock} /><MissingCheckoutBadge summary={p.summary} /></td>
                           <td className="py-2.5 px-3 text-right tabular-nums">{p.base_salary}</td>
                           <td className="py-2.5 px-3 text-right tabular-nums">{p.diligence_bonus}</td>
                           <td className="py-2.5 px-3 text-right tabular-nums">{p.skill_allowance}</td>
@@ -1068,7 +1079,7 @@ export default function PayslipsPage() {
                       {filtered.map((p) => (
                         <tr key={p.id} className={cn("border-b border-[var(--border)] last:border-0", p.status === "打回" && "bg-red-500/[0.06]")}>
                           <td className="py-2.5 px-4 whitespace-nowrap tabular-nums text-[var(--foreground)]">{p.month}</td>
-                          <td className="py-2.5 px-4 font-medium whitespace-nowrap text-[var(--foreground)]">{p.employee_name}</td>
+                          <td className="py-2.5 px-4 font-medium whitespace-nowrap text-[var(--foreground)]">{p.employee_name}<MissingCheckoutBadge summary={p.summary} /></td>
                           <td className="py-2.5 px-3 text-right tabular-nums">{totalOf(p).toFixed(2)}</td>
                           <td className="py-2.5 px-3 text-right tabular-nums text-[var(--muted-foreground)]">{deductionOf(p).toFixed(2)}</td>
                           <td className="py-2.5 px-3 text-right tabular-nums font-semibold text-emerald-600">{(totalOf(p) - deductionOf(p)).toFixed(2)}</td>

@@ -253,6 +253,52 @@ export function earlyLeaveForMonth(db: Db, name: string, month: string, employme
   return { total, days };
 }
 
+// ── 下班没打卡提醒补卡（第40轮）────────────────────────────────────────────────
+/**
+ * 第40轮：下班没打卡提醒补卡（老板定：不扣钱，只提醒、在工资条草稿上标出来）。
+ * 放在这里（只依赖 ./workday）是为了工资单和我的今日共用一份判断；我的今日的提醒范围在 src/lib/missing-checkout.ts。
+ * 只从 2026-12-01 起算，11 月及以前完全不受影响。
+ *
+ * 「下班没打卡、没补卡」的一天 =
+ *   工作日（isWorkday：周一到周六，扣 thai_holidays）
+ *   且有上班打卡（check_in 非空，type 不是「请假」）、下班打卡为空
+ *   且当天没有已批准的全天假（覆盖整天，或至少盖住 09:00～17:00）
+ *   且当天没有已批准（已通过）的补卡申请。
+ * 注：现有补卡审批在已有上班打卡时不会改写考勤（不写 check_out），所以「补卡批准」以 attendance_requests 里
+ * 该员工该日期有一条「已通过」为准；不改补卡申请/审批流程。待审批的照样算没补（只在提醒里注明已提交）。
+ */
+export const MISSING_CHECKOUT_FROM = "2026-12-01";
+export const MISSING_CHECKOUT_MONTH = "2026-12";
+
+export type MissingCheckoutDay = { date: string; pending: boolean };
+
+/** 这条已批准请假是否盖住 date 整个工作日（至少 09:00～17:00，与请假默认时段一致）；时段算法同早退的 leaveIntervalOn。 */
+function coversWholeDay(l: { start_date: string; end_date: string; start_time: string; end_time: string }, date: string): boolean {
+  const iv = leaveIntervalOn(l, date);
+  return !!iv && iv[0] <= 9 * 60 && iv[1] >= 17 * 60;
+}
+
+/** from～to（含头尾，都会被夹到 2026-12-01 之后）之间下班没打卡且没补卡的日子。 */
+export function missingCheckoutDays(db: Pick<Db, "prepare">, name: string, from: string, to: string): MissingCheckoutDay[] {
+  const start = from < MISSING_CHECKOUT_FROM ? MISSING_CHECKOUT_FROM : from;
+  if (!name || start > to) return [];
+  const rows = db.prepare(`SELECT DISTINCT date FROM attendance WHERE employee_name = ? AND date >= ? AND date <= ?
+      AND COALESCE(check_in,'') <> '' AND COALESCE(check_out,'') = '' AND COALESCE(type,'') <> '请假'
+      AND date NOT IN (SELECT date FROM attendance WHERE employee_name = ? AND date >= ? AND date <= ? AND COALESCE(check_out,'') <> '')
+    ORDER BY date`).all(name, start, to, name, start, to) as { date: string }[];
+  if (!rows.length) return [];
+  const leaves = db.prepare(`SELECT start_date, end_date, COALESCE(start_time,'') start_time, COALESCE(end_time,'') end_time
+    FROM leave_requests WHERE employee_name = ? AND status = '已通过' AND start_date <= ? AND end_date >= ?`).all(name, to, start) as
+    { start_date: string; end_date: string; start_time: string; end_time: string }[];
+  let requests: { date: string; status: string }[] = [];
+  // 老库/精简测试库没有补卡申请表时按「没有补卡申请」处理（同 isWorkday 对假日表的处理）。
+  try { requests = db.prepare(`SELECT date, status FROM attendance_requests WHERE employee_name = ? AND date >= ? AND date <= ?`).all(name, start, to) as typeof requests; } catch { requests = []; }
+  const approved = new Set(requests.filter(r => r.status === "已通过").map(r => r.date));
+  const pending = new Set(requests.filter(r => r.status === "待审批").map(r => r.date));
+  return rows.filter(r => /^\d{4}-\d{2}-\d{2}$/.test(r.date) && isWorkday(db, r.date) && !approved.has(r.date)
+    && !leaves.some(l => coversWholeDay(l, r.date))).map(r => ({ date: r.date, pending: pending.has(r.date) }));
+}
+
 // 计算某员工某月的扣除：社保 / 迟到 / 事假 / 病假 / 缺勤；同时返回考勤汇总明细（出勤天数/迟到明细/请假明细）
 // employment 不为空（2026-12 起月中入职/离职）时，只看在职区间内的打卡和请假，应出勤 = 在职工作日。
 export function computeDeductions(db: Db, name: string, month: string, totalSalary: number, employment: EmploymentWindow | null = null) {
@@ -377,8 +423,13 @@ export function computePayslipAutoItems(db: Db, e: SalaryEmployee, month: string
       { key: "skill_allowance", label: "技能津贴", before: fullSkill, after: skill },
     ],
   } : undefined;
+  // 第40轮：2026-12 起把「下班没打卡、又没补卡（批准）」的日子列进 summary.missing_checkout，只标记不扣钱；没有这种日子、或 11 月及以前，不加这个字段（summary 和以前一字不差）。
+  const missingCheckout = month >= MISSING_CHECKOUT_MONTH
+    ? missingCheckoutDays(db, e.name, employment ? employment.from : `${month}-01`, employment ? employment.to : `${month}-${String(daysInMonth(month)).padStart(2, "0")}`).map(d => d.date)
+    : null;
   const summary = JSON.stringify({ attendance_days: ded.attendanceDays, late_details: ded.lateDetails, leave_details: ded.leaveDetails, calculation: ded.calculation,
-    ...(proration ? { proration } : {}), ...(ded.earlyDetails ? { early_details: ded.earlyDetails } : {}) });
+    ...(proration ? { proration } : {}), ...(ded.earlyDetails ? { early_details: ded.earlyDetails } : {}),
+    ...(missingCheckout && missingCheckout.length ? { missing_checkout: missingCheckout } : {}) });
   return { base, diligence, skill, ded, summary };
 }
 

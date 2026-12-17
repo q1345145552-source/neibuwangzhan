@@ -19,6 +19,14 @@ export const myTodayLabels = {
   goReport: "ไปเขียนรายงาน / 去写日报",
   goMakeup: "ไปส่งย้อนหลัง / 去补交",
   goPayslip: "ไปยืนยัน / 去确认",
+  // 第40轮：下班没打卡提醒补卡。缺卡日是昨天用原文；更早的带日期（泰语按 日/月，中文按 月/日）。
+  checkoutYesterday: "เมื่อวานยังไม่ได้ลงเวลาออกงาน / 昨天下班没打卡",
+  checkoutOn: (date: string) => {
+    const [, m, d] = date.split("-").map(Number);
+    return `วันที่ ${d}/${m} ยังไม่ได้ลงเวลาออกงาน / ${m}/${d} 下班没打卡`;
+  },
+  goCheckout: "ไปขอแก้เวลา / 去补卡",
+  checkoutPending: "ส่งคำขอแก้เวลาแล้ว รออนุมัติ / 已提交补卡，等审批",
   recurringDone: "ทำเสร็จแล้ว / 做完了",
   recurringUndo: "ยกเลิก / 撤回",
   recurringCompleted: "วันนี้ทำเสร็จแล้ว / 今天已做完",

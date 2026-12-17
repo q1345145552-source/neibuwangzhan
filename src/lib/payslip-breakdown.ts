@@ -14,6 +14,13 @@ export const LATE_EARLY_LABEL_MONTH = "2026-12";
 export function lateDeductionLabel(month: string | undefined | null): string {
   return month && String(month) >= LATE_EARLY_LABEL_MONTH ? "迟到早退扣款" : "迟到扣款";
 }
+/** 第40轮：summary.missing_checkout（2026-12 起生成/刷新时写入）里的日期；没有或格式不对返回空。 */
+export function missingCheckoutDates(summary: unknown): string[] {
+  let s: unknown = summary;
+  if (typeof s === "string") { try { s = JSON.parse(s || "{}"); } catch { return []; } }
+  const list = s && typeof s === "object" ? (s as { missing_checkout?: unknown }).missing_checkout : undefined;
+  return Array.isArray(list) ? list.filter((d): d is string => typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d)) : [];
+}
 export type BreakdownLine = { label: string; formula: string; amount?: number };
 const money = (n: number) => n.toFixed(2);
 const round = (n: number) => Math.round(n * 100) / 100;
@@ -127,6 +134,12 @@ export function buildPayslipBreakdown(p: BreakdownPayslip) {
     { label: "预扣税", formula: "手动项，工资单记录金额", amount: numeric(p.withholding_tax) },
     { label: "扣除合计", formula: `社保 + ${lateLabel === "迟到扣款" ? "迟到" : "迟到早退"} + 事假及其他请假 + 病假 + 缺勤 + 功过扣款 + 预扣税`, amount: deduction });
   sections.push({ title: "扣除明细", lines });
+  // 第40轮：下班没打卡、没补卡的日子，只标出来由老板决定，不扣钱（不计入任何金额）。
+  const missingCheckout = missingCheckoutDates(summary);
+  if (missingCheckout.length) sections.push({ title: "下班没打卡（未补卡）", lines: [
+    ...missingCheckout.map(date => ({ label: `${date} 下班没打卡`, formula: "上班打了卡、下班没打卡，也没有批准的补卡" })),
+    { label: "处理", formula: `共 ${missingCheckout.length} 天；系统不因此扣钱，由老板决定` },
+  ] });
   sections.push({ title: "实发", lines: [{ label: "实发工资", formula: `收入合计 ${money(income)} − 扣除合计 ${money(deduction)}`, amount: net }] });
   return { sections, income, deduction, net, note: hasSnapshot ? "金额单位：泰铢。费率展示至6位小数，计算使用完整精度，金额保留2位小数。" : "历史工资单缺少完整计算快照，保留原金额，不按新规则重算；新生成或刷新草稿后会保存完整计算依据。" };
 }

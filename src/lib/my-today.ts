@@ -13,11 +13,14 @@ import { toThaiDate } from "./time";
 import { pendingWorkReportDates } from "./work-report-sync";
 import { recurringTasksDue, type RecurringSchedule } from "./recurring-tasks";
 import { recurringTaskCompletions } from "./recurring-task-completions";
+import { addDays, missingCheckoutReminders } from "./missing-checkout";
 
 type Employee = Pick<TokenPayload, "id" | "name" | "role">;
 type Step = { step_id: number; order_id: string; business: string; customer: string; step: string; href: string };
 export type TodayRecurring = RecurringSchedule & { key: string; kind: "recurring"; date: string; task_id: number; content: string; thai_content: string };
-export type TodayRequired = { key: string; kind: "attendance" | "report" | "makeup" | "payslip"; date: string; href: string } | TodayRecurring;
+/** 第40轮：下班没打卡、还没补卡（批准）的日子。yesterday = 缺卡日正好是昨天；pending = 已提交补卡申请等审批。 */
+export type TodayCheckout = { key: string; kind: "checkout"; date: string; href: string; yesterday: boolean; pending: boolean };
+export type TodayRequired = { key: string; kind: "attendance" | "report" | "makeup" | "payslip"; date: string; href: string } | TodayCheckout | TodayRecurring;
 export type TodayFollowed = { key: string; kind: "todo" | "issue"; content: string; content_zh: string; created_by: string; age_days: number; urgent: boolean; href: string };
 
 /** 只读聚合：employee 是计算对象，不是授权参数。调用方必须先决定允许看谁。 */
@@ -59,6 +62,9 @@ export function myToday(db: Database.Database, employee: Employee, now = new Dat
     if (!db.prepare("SELECT 1 FROM work_reports WHERE employee_name=? AND report_date=? AND status='已提交'").get(employee.name, today))
       must_do.push({ key: "report", kind: "report", date: today, href: "/work-reports" });
   }
+  // 第40轮：下班没打卡提醒补卡（2026-12-01 起；补卡批准或该月工资条生成后消失）。按钮进现有补卡申请入口。
+  for (const d of missingCheckoutReminders(db, employee, today))
+    must_do.push({ key: `checkout:${d.date}`, kind: "checkout", date: d.date, href: "/internal", yesterday: d.date === addDays(today, -1), pending: d.pending });
   const recurring_done = recurringTaskCompletions(db, employee.id, today);
   const completedTaskIds = new Set(recurring_done.map(task => task.task_id));
   for (const task of recurringTasksDue(db, employee, today)) {
