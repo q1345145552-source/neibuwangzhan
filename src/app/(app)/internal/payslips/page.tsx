@@ -59,6 +59,23 @@ function LockBadge({ state }: { state: LockState }) {
   );
 }
 
+// 第38轮：12 月起有人民币返佣、对应汇率月份没设的工资条发不出去。判断和后端一致：返佣明细里人民币那笔汇率为空（待设汇率）。
+const AUTO_COMMISSION_MONTH = "2026-12";
+const RATE_SETTINGS_HREF = "/internal/commission-settings#commission-exchange-title";
+function missingRateMonths(p: Pick<Payslip, "month" | "status" | "summary">): string[] {
+  if (p.month < AUTO_COMMISSION_MONTH || (p.status !== "草稿" && p.status !== "打回")) return [];
+  try {
+    const details: unknown = JSON.parse(p.summary || "{}").commission_details;
+    if (!Array.isArray(details)) return [];
+    return [...new Set(details.filter(d => d && d.currency === "CNY" && d.exchange_rate_units === null).map(d => String(d.exchange_month)))].sort();
+  } catch { return []; }
+}
+interface RateBlocked { id: number; employee_name: string; months: string[]; reason: string; }
+interface SendAllResult { sent_count: number; blocked: RateBlocked[]; failed: { id: number; employee_name: string; reason: string }[]; }
+function GoSetRate() {
+  return <Link href={RATE_SETTINGS_HREF} className="ml-1 font-medium text-[var(--primary)] underline underline-offset-2">去设汇率</Link>;
+}
+
 interface LateDetail { date: string; minutes: number; }
 interface LeaveDetail { type: string; days: number; hours: number; has_certificate: boolean; pay_status?: string; images: string[]; }
 interface AttendanceSummary {
@@ -103,6 +120,10 @@ export default function PayslipsPage() {
   const [savingId, setSavingId] = useState<number | null>(null);
   const [err, setErr] = useState("");
   const [genMsg, setGenMsg] = useState("");
+  const [rateErr, setRateErr] = useState(false); // 当前 err 是不是「缺汇率被拦」，是的话后面带「去设汇率」
+  const [sendingAll, setSendingAll] = useState(false);
+  const [sendAllResult, setSendAllResult] = useState<SendAllResult | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
   const [detail, setDetail] = useState<Payslip | null>(null);
   // 解锁/锁上：当前详情里那张的记录、原因输入框
   // 都按工资单 id 记，换一张详情自然就是空的
@@ -185,7 +206,32 @@ export default function PayslipsPage() {
       .catch(() => { if (run === monthRequest.current) setPayslips([]); })
       .finally(() => { if (run === monthRequest.current) setLoading(false); });
     return () => { ++monthRequest.current; };
-  }, [month, isAdmin, user?.name]);
+  }, [month, isAdmin, user?.name, reloadKey]);
+
+  useEffect(() => { setSendAllResult(null); setRateErr(false); }, [month]);
+
+  // 第38轮：一次发出全部（只给管理员）。缺汇率的那几张会被拦下，其他照常发出。
+  const sendAll = async () => {
+    const waiting = payslips.filter(p => p.status === "草稿" || p.status === "打回");
+    if (!waiting.length || sendingAll) return;
+    if (!confirm(`把 ${month} 还没发出的 ${waiting.length} 张工资条一次发给员工确认？\n有人民币返佣但还没设汇率的会先拦下来。`)) return;
+    setSendingAll(true); setErr(""); setRateErr(false); setSendAllResult(null);
+    try {
+      const r = await fetchWithAuth("/api/payslips/flow", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "send_all", month }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok && typeof d?.sent_count === "number") setSendAllResult({ sent_count: d.sent_count, blocked: d.blocked || [], failed: d.failed || [] });
+      else setErr(d?.error || "一次发出全部失败");
+    } catch {
+      setErr("一次发出全部失败");
+    } finally {
+      setSendingAll(false);
+      setReloadKey(k => k + 1);
+    }
+  };
 
   useEffect(() => {
     if (!month) return;
@@ -299,7 +345,7 @@ export default function PayslipsPage() {
       if (!confirm(`请确认已完成${row ? ` ${row.employee_name} ${row.month}` : "该工资单对应"}的实际工资付款。\n确认后只记录为已发放并通知员工，不会执行转账。`)) { payInFlight.current = false; return; }
       setPayingId(id);
     }
-    setErr("");
+    setErr(""); setRateErr(false);
     try {
       const r = await fetchWithAuth("/api/payslips/flow", {
         method: "POST",
@@ -312,6 +358,7 @@ export default function PayslipsPage() {
         setDetail(current => current?.id === id ? { ...current, status: d.status, reject_reason: d.reject_reason } : current);
       } else {
         setErr(d?.error || "操作失败");
+        setRateErr(!!d?.rate_blocked);
       }
     } catch {
       setErr("操作失败");
@@ -487,9 +534,29 @@ export default function PayslipsPage() {
                 <Download className="size-3.5" />
                 导出 Excel
               </Button>
+              {month >= AUTO_COMMISSION_MONTH && (
+                <Button size="sm" variant="outline" className="h-9" data-send-all onClick={sendAll} disabled={sendingAll || !payslips.some(p => p.status === "草稿" || p.status === "打回")}>
+                  {sendingAll ? "发出中…" : "一次发出全部"}
+                </Button>
+              )}
               {genMsg && <span className="text-xs text-emerald-600 dark:text-emerald-400">{genMsg}</span>}
-              {err && <span className="text-xs text-red-500">{err}</span>}
+              {err && <span role="alert" data-flow-error className="text-xs text-[var(--destructive)]">{err}{rateErr && <GoSetRate />}</span>}
             </div>
+            {sendAllResult && (
+              <div role="status" data-send-all-result className="rounded-lg border border-[var(--border)] bg-[var(--muted)]/40 px-3 py-2.5 text-sm text-[var(--foreground)]">
+                <p>发出了 {sendAllResult.sent_count} 张{sendAllResult.blocked.length ? `，拦下了 ${sendAllResult.blocked.length} 个人` : "，没有人被拦"}{sendAllResult.failed.length ? `，另有 ${sendAllResult.failed.length} 张没发成` : ""}。</p>
+                {sendAllResult.blocked.length > 0 && (
+                  <ul className="mt-1.5 space-y-1">
+                    {sendAllResult.blocked.map(b => <li key={b.id} data-blocked-name={b.employee_name} className="text-[var(--warning)]"><span className="text-[var(--foreground)]">{b.reason}</span><GoSetRate /></li>)}
+                  </ul>
+                )}
+                {sendAllResult.failed.length > 0 && (
+                  <ul className="mt-1.5 space-y-1 text-[var(--destructive)]">
+                    {sendAllResult.failed.map(f => <li key={f.id}>{f.employee_name}：{f.reason}</li>)}
+                  </ul>
+                )}
+              </div>
+            )}
             <p className="text-xs text-[var(--muted-foreground)]">{month < "2026-12" ? "保存「工资设置」后，该员工所有月份的草稿 / 打回工资单会自动刷新自动项，无需重新生成。奖金、佣金、加班费、预扣税不变；待确认 / 已确认 / 已发放的工资单不变。" : "保存「工资设置」后，草稿 / 打回工资单会自动刷新自动项。佣金由返佣自动计算，缺少汇率的流水暂不计入。奖金、加班费、预扣税不变；待确认 / 已确认 / 已发放的工资单不变。"}</p>
             <p className="text-xs text-[var(--muted-foreground)]">日薪＝总工资÷30，时薪＝日薪÷8；每月迟到前30分钟豁免，超出部分每分钟扣10铢。请假是否扣款以审批的带薪标记为准，病假证明仅作核查留档。</p>
 
@@ -558,6 +625,11 @@ export default function PayslipsPage() {
                             <span className={cn("rounded-full px-2 py-0.5 text-[0.65rem] font-medium", statusClass[p.status] || "bg-slate-500/15 text-slate-600")} title={p.reject_reason || ""}>
                               {p.status}
                             </span>
+                            {(() => { const months = missingRateMonths(p); return months.length > 0 && (
+                              <Link href={RATE_SETTINGS_HREF} data-rate-pending={months.join(",")} title={`有人民币返佣，要先设 ${months.join("、")} 的汇率才能发出`} className="ml-1 rounded-full border border-[var(--warning)] bg-[var(--warning)]/15 px-2 py-0.5 text-[0.65rem] font-medium text-[var(--foreground)]">
+                                待设汇率
+                              </Link>
+                            ); })()}
                             {p.status === "打回" && p.reject_reason && (
                               <p className="mt-1 text-xs font-medium text-red-500">意见：{p.reject_reason}</p>
                             )}

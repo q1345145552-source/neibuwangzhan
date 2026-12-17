@@ -8,18 +8,50 @@ import { PAYSLIP_REJECTED_TITLE, PAYSLIP_PAID_TITLE } from "@/lib/notification-t
 
 const FIELDS = "id, employee_id, employee_name, month, base_salary, diligence_bonus, skill_allowance, bonus, commission, overtime, social_security, late_deduction, personal_leave_deduction, sick_leave_deduction, withholding_tax, status, reject_reason, summary";
 
+/** 第38轮：工资条里还没换算的人民币返佣（缺汇率）要设的汇率月份。判断沿用返佣明细里 exchange_rate_units 为空（即「待设汇率」）。 */
+function missingRateMonths(summary: string): string[] {
+  let details: unknown;
+  try { details = (JSON.parse(summary || "{}") as { commission_details?: unknown }).commission_details; } catch { return []; }
+  if (!Array.isArray(details)) return [];
+  const months = details.filter(d => d && d.currency === "CNY" && d.exchange_rate_units === null).map(d => String(d.exchange_month));
+  return [...new Set(months)].sort();
+}
+
 // POST /api/payslips/flow — 工资单流程流转
-// action: send（管理员发给员工）| confirm（员工确认）| reject（员工打回，带意见）| pay（管理员发放）
+// action: send（管理员发给员工）| send_all（管理员一次发出某月全部，带 month）| confirm（员工确认）| reject（员工打回，带意见）| pay（管理员发放）
 export async function POST(req: NextRequest) {
   const auth = await verifyAuth(req);
   if (!auth) return NextResponse.json({ error: "未登录" }, { status: 401 });
   if (!isStaff(auth)) return NextResponse.json({ error: "仅员工可用" }, { status: 403 });
 
   const db = getDb();
+  const actorName = auth.name;
   const body = await readJson(req);
   const id = Number(body?.id);
   const action = String(body?.action || "").trim();
   const reason = String(body?.reason || "").trim();
+
+  // 第38轮：一次发出全部（只给管理员）。逐张走和单张「发送」同一套逻辑；缺汇率的只拦那几张，其他照常发出。
+  if (action === "send_all") {
+    if (auth.role !== "admin") return NextResponse.json({ error: "仅管理员可操作" }, { status: 403 });
+    const month = String(body?.month || "").trim();
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return NextResponse.json({ error: "请选择有效月份（YYYY-MM）" }, { status: 400 });
+    // 11 月及以前的工资条不受本轮影响，仍旧一张张发送。
+    if (month < AUTO_COMMISSION_MONTH) return NextResponse.json({ error: `一次发出全部只用于 ${AUTO_COMMISSION_MONTH} 起的工资条，之前的月份请一张张发送` }, { status: 400 });
+    const rows = db.prepare("SELECT id, employee_name FROM payslips WHERE month = ? AND status IN ('草稿', '打回') ORDER BY employee_name, id").all(month) as { id: number; employee_name: string }[];
+    const sent: { id: number; employee_name: string }[] = [];
+    const blocked: { id: number; employee_name: string; months: string[]; reason: string }[] = [];
+    const failed: { id: number; employee_name: string; reason: string }[] = [];
+    for (const row of rows) {
+      const r = sendPayslip(row.id);
+      if (r.status === 200) sent.push({ id: row.id, employee_name: row.employee_name });
+      else if (r.body.rate_blocked) blocked.push({ id: row.id, employee_name: row.employee_name, months: r.body.months as string[], reason: String(r.body.error) });
+      else failed.push({ id: row.id, employee_name: row.employee_name, reason: String(r.body.error || "发送失败") });
+    }
+    if (sent.length || blocked.length || failed.length) logOperation(auth.name, "一次发出全部工资单", "payslip", month, `发出 ${sent.length} 张，拦下 ${blocked.length} 张${failed.length ? `，失败 ${failed.length} 张` : ""}`);
+    return NextResponse.json({ month, sent_count: sent.length, sent, blocked, failed });
+  }
+
   if (!Number.isInteger(id) || id <= 0) return NextResponse.json({ error: "缺少工资单" }, { status: 400 });
 
   // 第37轮：10 月及以前的工资条已锁住，发送/确认/打回/发放一律不能改状态（老板解锁中也只能改数字）。
@@ -27,6 +59,31 @@ export async function POST(req: NextRequest) {
   if (lockRef && !canChangePayslipStatus(lockRef)) return NextResponse.json({ error: PAYSLIP_LOCKED_STATUS_MESSAGE, locked: true }, { status: 423 });
 
   // pay 沿用管理员手动确认已实际付款的入口，不对接或执行转账。
+  // 发送一张工资单给员工确认（单张「发送」和「一次发出全部」共用）。返回状态码和内容，不直接回响应。
+  function sendPayslip(slipId: number): { status: number; body: Record<string, unknown> } {
+    const p = db.prepare("SELECT id, employee_id, employee_name, month, status FROM payslips WHERE id = ?").get(slipId) as
+      { id: number; employee_id: number; employee_name: string; month: string; status: string } | undefined;
+    if (!p) return { status: 404, body: { error: "工资单不存在" } };
+    if (!canChangePayslipStatus(p)) return { status: 423, body: { error: PAYSLIP_LOCKED_STATUS_MESSAGE, locked: true } };
+    if (p.status !== "草稿" && p.status !== "打回") return { status: 400, body: { error: `当前状态（${p.status}）不能发送` } };
+    return db.transaction(() => {
+      const current = db.prepare("SELECT status FROM payslips WHERE id = ?").get(slipId) as { status: string } | undefined;
+      if (!current || !["草稿", "打回"].includes(current.status)) return { status: 409, body: { error: "工资单状态已变化，请刷新后重试" } };
+      // 第38轮：12 月起，这张工资条里有人民币返佣、对应汇率月份还没设，就不让发出（11 月及以前没有自动返佣，不受影响）。
+      if (p.month >= AUTO_COMMISSION_MONTH) {
+        refreshCommissionPayslips(db, p.employee_id);
+        const months = missingRateMonths((db.prepare("SELECT summary FROM payslips WHERE id = ?").get(slipId) as { summary: string }).summary);
+        if (months.length) return { status: 409, body: { error: `${p.employee_name}有人民币返佣，请先设 ${months.join("、")} 的汇率`, rate_blocked: true, months, employee_name: p.employee_name } };
+      }
+      lockPayslipCommissions(db, slipId);
+      db.prepare("UPDATE payslips SET status = '待确认', reject_reason = '' WHERE id = ?").run(slipId);
+      if (p.month >= AUTO_COMMISSION_MONTH) refreshCommissionPayslips(db);
+      sendNotification("payslip", "工资单待确认", `你 ${p.month} 的工资单已生成，请查看并确认`, p.employee_name, String(slipId), "payslip");
+      logOperation(actorName, "发送工资单", "payslip", String(slipId), p.employee_name);
+      return { status: 200, body: db.prepare(`SELECT ${FIELDS} FROM payslips WHERE id = ?`).get(slipId) as Record<string, unknown> };
+    }).immediate();
+  }
+
   if (action === "pay") {
     if (auth.role !== "admin") return NextResponse.json({ error: "仅管理员可操作" }, { status: 403 });
     return db.transaction(() => {
@@ -72,17 +129,8 @@ export async function POST(req: NextRequest) {
 
   if (action === "send") {
     if (auth.role !== "admin") return NextResponse.json({ error: "仅管理员可操作" }, { status: 403 });
-    if (p.status !== "草稿" && p.status !== "打回") return NextResponse.json({ error: `当前状态（${p.status}）不能发送` }, { status: 400 });
-    return db.transaction(() => {
-      const current = db.prepare("SELECT status FROM payslips WHERE id = ?").get(id) as { status: string } | undefined;
-      if (!current || !["草稿", "打回"].includes(current.status)) return NextResponse.json({ error: "工资单状态已变化，请刷新后重试" }, { status: 409 });
-      lockPayslipCommissions(db, id);
-      db.prepare("UPDATE payslips SET status = '待确认', reject_reason = '' WHERE id = ?").run(id);
-      if (p.month >= AUTO_COMMISSION_MONTH) refreshCommissionPayslips(db);
-      sendNotification("payslip", "工资单待确认", `你 ${p.month} 的工资单已生成，请查看并确认`, p.employee_name, String(id), "payslip");
-      logOperation(auth.name, "发送工资单", "payslip", String(id), p.employee_name);
-      return NextResponse.json(db.prepare(`SELECT ${FIELDS} FROM payslips WHERE id = ?`).get(id));
-    }).immediate();
+    const r = sendPayslip(id);
+    return NextResponse.json(r.body, { status: r.status });
   } else if (action === "confirm") {
     if (p.month >= AUTO_COMMISSION_MONTH ? auth.id !== (db.prepare("SELECT employee_id FROM payslips WHERE id = ?").get(id) as { employee_id: number }).employee_id : auth.name !== p.employee_name) return NextResponse.json({ error: "只能确认自己的工资单" }, { status: 403 });
     if (p.status !== "待确认") return NextResponse.json({ error: `当前状态（${p.status}）不能确认` }, { status: 400 });

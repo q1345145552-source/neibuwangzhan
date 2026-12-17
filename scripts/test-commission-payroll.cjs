@@ -155,7 +155,7 @@ async function main() {
       await call('flow','POST',{id:slip(employee,'2027-01').id,action:'send'},'','other',403);
       await call('export','GET',undefined,'?month=2027-02','employee',403);
     });
-    await group('补充 指定返佣及其扣回用指定月汇率；手动调整用自身月汇率；缺汇率跨月追补', async () => {
+    await group('补充 指定返佣及其扣回用指定月汇率；手动调整用自身月汇率；缺汇率拦住发出，设好后换算再发', async () => {
       order('PAY-ASSIGNED','CNY','',10000,'2026-12-05 02:00:00');check(Date.parse('2027-02-06T00:00:00Z'));
       const pending=db.prepare("SELECT id FROM commission_records WHERE order_id='PAY-ASSIGNED'").get();manual({kind:'assign',pendingId:pending.id,employeeId:other,rate:'5'},'2027-01-01T00:00:00Z');
       const assigned=overview('2027-01').details.find(d=>d.order_id==='PAY-ASSIGNED');assert.equal(assigned.exchange_month,'2027-01');assert.equal(details(slip(other,'2027-01')).find(d=>d.key===assigned.key).thb_cents,255000);
@@ -164,10 +164,14 @@ async function main() {
       db.prepare("UPDATE finances SET amount=8000 WHERE order_id='PAY-ASSIGNED'").run();check(Date.parse('2027-02-11T00:00:00Z'));
       const restore=details(slip(other,'2027-02')).find(d=>d.order_id==='PAY-ASSIGNED'&&d.record_type==='补回');assert.equal(restore.exchange_month,'2027-01');assert.equal(restore.thb_cents,51000);
       manual({kind:'amount',targetKey:assigned.key,version:0,amount:600},'2027-02-12T00:00:00Z');assert(details(slip(other,'2027-02')).some(d=>d.record_type==='手动调整'&&d.exchange_month==='2027-02'&&d.thb_cents===null));
-      await flow(slip(other,'2027-02').id,'send');const frozen=slip(other,'2027-02');await call('slips','POST',{month:'2027-03'},'','admin',400);
-      // 直接插入未来草稿仅用于检查晚设汇率的结转，实际生成接口仍禁止当月。
+      // 第38轮起：有人民币返佣缺汇率的工资单不能发出（不再带着缺口发出、下月追补）；设好汇率后自动换算再发出。
+      const blocked=await call('flow','POST',{id:slip(other,'2027-02').id,action:'send'},'','admin',409);assert.equal(blocked.rate_blocked,true);assert.deepEqual(blocked.months,['2027-02']);
+      assert.equal(slip(other,'2027-02').status,'草稿');await call('slips','POST',{month:'2027-03'},'','admin',400);
       db.prepare("INSERT INTO payslips(employee_id,employee_name,month) VALUES (?,?,'2027-03')").run(other,'工资员工乙');
-      await exchange('2027-02','5.2');assert.deepEqual(slip(other,'2027-02'),frozen);assert.equal(slip(other,'2027-03').commission,3120);
+      const febBefore=slip(other,'2027-02').commission;
+      await exchange('2027-02','5.2');assert.equal(slip(other,'2027-02').commission,Math.round((febBefore+3120)*100)/100);assert.equal(slip(other,'2027-03').commission,0);
+      await flow(slip(other,'2027-02').id,'send');const frozen=slip(other,'2027-02');assert.equal(frozen.status,'待确认');
+      await exchange('2027-02','5.3');assert.deepEqual(slip(other,'2027-02'),frozen);assert.equal(slip(other,'2027-03').commission,0);
     });
     fs.writeFileSync(path.join(fixture,'ui-auth.json'),JSON.stringify({tokens,employee,other,admin}));
     fs.writeFileSync(path.join(fixture,'result.json'),JSON.stringify({passed:true,groups:groupCount,fixture},null,2));
