@@ -16,6 +16,7 @@ import { ensureCommissionAdjustmentSchema } from "./commission-adjustment-schema
 import { ensureCommissionOverviewSchema } from "./commission-overview-schema";
 import { ensureCommissionReceiptReviewSchema } from "./commission-receipt-review-schema";
 import { ensureLineSchema } from "./line";
+import { ensureReceivablesSchema } from "./receivables-schema";
 import { ensureShopeeAftercareSchema } from "./shopee-aftercare-schema";
 import { ensureBossSubmissionSchema } from "./boss-submissions";
 import { ensureTodoSourceSchema } from "./todo-source-schema";
@@ -59,6 +60,7 @@ export function getDb(): Database.Database {
       ensureCommissionReceiptReviewSchema(database);
       ensureCommissionPayslipSchema(database);
       ensureLineSchema(database);
+      ensureReceivablesSchema(database);
       if (commercePilotEnabled()) ensureCommerceSchema(database);
     } catch (error) {
       database.close();

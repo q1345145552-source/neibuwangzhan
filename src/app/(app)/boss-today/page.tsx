@@ -11,6 +11,7 @@ import type { CompletedTodo, RaisedProblem } from "@/lib/boss-today";
 import type { BossTodayWithStaff as BossToday } from "@/lib/boss-today-staff";
 import { COMPLETED_TODO_DAYS, DONE_NOT_CLOSED_DAYS, STUCK_DAYS, STALE_TODO_DAYS } from "@/lib/boss-today-constants";
 import { toThaiTime } from "@/lib/utils";
+import { RECEIVABLE_REMIND_DAYS } from "@/lib/receivables";
 
 const SHOW_FIRST = 10;
 
@@ -24,7 +25,7 @@ const readableColor = (color: string) => `color-mix(in oklch, ${color} 75%, var(
 const DANGER_TEXT = readableColor("var(--destructive)");
 const DANGER_TINT = "color-mix(in oklch, var(--destructive) 9%, var(--card))";
 
-type SummaryKey = "escalations" | "decisions" | "stuck" | "staff" | "recurring" | "problems" | "completed" | "misses";
+type SummaryKey = "escalations" | "decisions" | "stuck" | "staff" | "recurring" | "problems" | "completed" | "misses" | "unpaid";
 const sectionId = (key: SummaryKey) => `boss-section-${key}`;
 
 function CountBadge({ count, danger = false, unit = "件" }: { count: number; danger?: boolean; unit?: string }) {
@@ -62,6 +63,11 @@ function SummaryNav({ items }: { items: { key: SummaryKey; label: string; count:
         : <span key={key} data-boss-summary={key} aria-disabled="true" style={style} className={`${className} text-[var(--muted-foreground)] opacity-45`}>{body}</span>;
     })}
   </nav>;
+}
+
+// 金额按「分」存：显示成 ¥1,234.5 / ฿1,234
+function money(cents: number, currency: string) {
+  return `${currency === "THB" ? "฿" : "¥"}${(cents / 100).toLocaleString("zh-CN", { maximumFractionDigits: 2 })}`;
 }
 
 function Empty({ text }: { text: string }) {
@@ -212,7 +218,7 @@ export default function BossTodayPage() {
   const owingList = data?.staff_today.filter(owes) ?? [];
   const idleList = data?.staff_today.filter(e => !owes(e)) ?? [];
   const owingStaff = owingList.length;
-  const total = data ? data.escalations.length + data.decisions.length + stuckTotal + data.raised_problems.length + data.completed_todos.length + data.misses.length : 0;
+  const total = data ? data.escalations.length + data.decisions.length + stuckTotal + data.raised_problems.length + data.completed_todos.length + data.misses.length + data.unpaid_orders.length : 0;
 
   // contain:inline-size —— 单行截断的长文字（订单步骤名等）不能反过来撑宽整个主区域
   return <div className="mx-auto min-w-0 max-w-4xl space-y-4 [contain:inline-size]">
@@ -372,10 +378,33 @@ export default function BossTodayPage() {
         </ul> : <Empty text="都做到了。" />}
       </Section>
 
-      <section aria-labelledby={`boss-today-${8 + escalationOffset}`} className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-4">
+      <Section step={8 + escalationOffset} anchor="unpaid" empty="办完的单钱都收齐了。" title="办完了钱没收齐" hint={`这一轮上线后办完的单，满 ${RECEIVABLE_REMIND_DAYS} 天、已核对到账的钱还不够订单金额。待核对的不算收到，核对后或收齐后自动消失。点进去看费用。`} count={data.unpaid_orders.length}>
+        {data.unpaid_orders.length ? <ul data-unpaid-orders className="divide-y divide-[var(--border)]">
+          {data.unpaid_orders.map(o => <li key={o.order_id} data-unpaid-order={o.order_id}>
+            <Link href={o.href} prefetch={false} className="flex min-h-14 min-w-0 items-center gap-3 rounded px-2 py-3 text-sm hover:bg-[var(--muted)] focus-visible:outline-2 focus-visible:outline-[var(--primary)] active:bg-[var(--muted)]">
+              <span className="min-w-0 flex-1 space-y-1">
+                <span className="block font-medium [overflow-wrap:anywhere]">{o.customer_name || "（没写客户名）"} · <span className="font-mono text-xs text-[var(--muted-foreground)]">{o.order_id}</span></span>
+                <span className="flex flex-wrap gap-x-3 gap-y-1 tabular-nums text-[var(--muted-foreground)]">
+                  <span>应收 <b className="font-medium text-[var(--foreground)]">{money(o.total_cents, o.currency)}</b></span>
+                  <span>已收 <b className="font-medium text-[var(--foreground)]">{money(o.received_cents, o.currency)}</b></span>
+                  <span>还差 <b className="font-semibold" style={{ color: DANGER_TEXT }}>{money(o.missing_cents, o.currency)}</b></span>
+                  <span>办完 {o.days_completed} 天</span>
+                </span>
+                {(o.waiting_cents > 0 || o.currency_mismatch) && <span className="flex flex-wrap gap-2 text-xs">
+                  {o.waiting_cents > 0 && <span className="rounded bg-[var(--muted)] px-1.5 py-0.5">还有 {money(o.waiting_cents, o.currency)} 待核对</span>}
+                  {o.currency_mismatch && <span className="rounded bg-[var(--warning)]/15 px-1.5 py-0.5 text-[var(--foreground)]">币种不一致，要人工看</span>}
+                </span>}
+              </span>
+              <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-[var(--muted-foreground)]" />
+            </Link>
+          </li>)}
+        </ul> : <Empty text="办完的单钱都收齐了。" />}
+      </Section>
+
+      <section aria-labelledby={`boss-today-${9 + escalationOffset}`} className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-4">
         <div className="flex flex-wrap items-center gap-3">
           <div className="min-w-0 flex-1">
-            <h2 id={`boss-today-${8 + escalationOffset}`} className="text-base font-semibold"><span className="mr-3 text-xs font-semibold tabular-nums text-[var(--muted-foreground)]">{8 + escalationOffset}</span>其他日报</h2>
+            <h2 id={`boss-today-${9 + escalationOffset}`} className="text-base font-semibold"><span className="mr-3 text-xs font-semibold tabular-nums text-[var(--muted-foreground)]">{9 + escalationOffset}</span>其他日报</h2>
             <p className="text-sm text-[var(--muted-foreground)]">
               {normalReports.length ? <>还有 {normalReports.length} 份没写问题的日报没看{oldCount ? `（其中 ${oldCount} 份是一周以前的）` : ""}。想看可以展开扫一眼，不看也可以直接清掉。</> : "日报都看过了。"}
             </p>
@@ -396,8 +425,8 @@ export default function BossTodayPage() {
         </ul>}
       </section>
 
-      <section aria-labelledby={`boss-today-${9 + escalationOffset}`} className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-4">
-        <h2 id={`boss-today-${9 + escalationOffset}`} className="text-base font-semibold"><span className="mr-3 text-xs font-semibold tabular-nums text-[var(--muted-foreground)]">{9 + escalationOffset}</span>待办</h2>
+      <section aria-labelledby={`boss-today-${10 + escalationOffset}`} className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-4">
+        <h2 id={`boss-today-${10 + escalationOffset}`} className="text-base font-semibold"><span className="mr-3 text-xs font-semibold tabular-nums text-[var(--muted-foreground)]">{10 + escalationOffset}</span>待办</h2>
         <ul className="mt-2 space-y-1 text-sm">
           <li>你自己还有 <b className="tabular-nums">{data.my_todos.total}</b> 条没完成{data.my_todos.stale ? <>，其中 <b className="tabular-nums">{data.my_todos.stale}</b> 条超过 {STALE_TODO_DAYS} 天——已经不做的，删掉或标完成，清单才有用</> : ""}。 <Link href="/todos" className="text-[var(--primary)] hover:underline">去整理</Link></li>
           {data.team_stale_todos.length > 0 && <li>员工拖了一周以上的：{data.team_stale_todos.map(t => `${t.name} ${t.count} 条`).join("、")}。周会上过一遍就行。</li>}

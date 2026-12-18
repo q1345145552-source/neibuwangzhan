@@ -47,8 +47,12 @@ window.__ratio=el=>{const bg=__bg(el),fg=__rgb(getComputedStyle(el).color,'rgb('
   login(auth.tokens.boss,'/boss-today');wait('[data-boss-summary-nav]');
 
   // ---- 8. 页面拿到的数据和接口直接返回逐项相同（整理只动了页面）
-  // 未提交时：src 下除页面外不应有任何改动（接口、计算、早报都不动）；提交后工作区干净同样通过。
-  const diff=spawnSync('git',['status','--porcelain','--','src'],{cwd:root,encoding:'utf8'}).stdout.split('\n').filter(Boolean).map(l=>l.slice(3));
+  // 第30轮自己的提交（94053d0）在 src 下只改了老板今日页面（接口、计算、早报都不动）。
+  // 只比这一个提交和它的父提交，不看当前工作区：以后各轮按需求改 src 别的文件，不会让这条误报（第41轮改）。
+  const r30=spawnSync('git',['diff','--name-only','94053d0^','94053d0','--','src'],{cwd:root,encoding:'utf8'});
+  assert.equal(r30.status,0,'读第30轮提交失败：'+r30.stderr);
+  const diff=r30.stdout.split('\n').filter(Boolean);
+  assert(diff.length>0,'第30轮提交在 src 下应有改动');
   assert(diff.every(f=>f==='src/app/(app)/boss-today/page.tsx'),'本轮 src 下只应改老板今日页面：'+diff.join(','));
   refresh();
   const captured=evaluate('window.__captured.at(-1)'),direct=api(auth.tokens.boss,'/api/boss-today');
@@ -56,7 +60,7 @@ window.__ratio=el=>{const bg=__bg(el),fg=__rgb(getComputedStyle(el).color,'rgb('
   const strip=body=>{const rest={...body};delete rest.generated_at;return rest;};
   assert.deepEqual(strip(captured.body),strip(direct.body));
   const data=direct.body,counts=expectedCounts(data);
-  console.log('UI PASS 8：src 下改动 '+JSON.stringify(diff)+'；页面实际拿到的 /api/boss-today 与直接调用逐项相同（除生成时间）。件数 '+JSON.stringify(counts));
+  console.log('UI PASS 8：第30轮提交 94053d0 在 src 下的改动 '+JSON.stringify(diff)+'；页面实际拿到的 /api/boss-today 与直接调用逐项相同（除生成时间）。件数 '+JSON.stringify(counts));
 
   // ---- 1. 顶部数字与各块件数逐个相等
   assert(counts.escalations>0&&counts.staff===1&&counts.decisions===0,'夹具应为：有超时没人管、一人有欠、等你拍板为零 '+JSON.stringify(counts));

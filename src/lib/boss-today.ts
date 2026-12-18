@@ -5,6 +5,7 @@ import { reportSubmissionRevision } from "./boss-submission-types";
 import { bossPendingSubmissions, type BossPendingItem } from "./boss-submissions";
 import { recurringTaskMisses } from "./recurring-tasks";
 import { WORK_REPORT_REQUIRED_FROM } from "./work-report-policy";
+import { bossReceivableReminders } from "./receivables";
 
 /**
  * 老板今日：每天 5–10 分钟看完的一屏。只读聚合，不写任何业务表。
@@ -188,6 +189,8 @@ export function bossToday(db: Database.Database, viewer: string, today: string, 
     decisions, stuck_orders: stuckOrders, stuck_issues: stuckIssues, raised_problems: raisedProblems,
     misses, reports_to_clear: reportsToClear, completed_todos: completedTodos,
     my_todos: { total: myTodos.total, stale: myTodos.stale ?? 0 }, team_stale_todos: teamStaleTodos,
+    // 8. 办完了钱没收齐（第41轮）：上线后办完、满 7 天还没收齐的单。LINE 早报不读这一项，文字不变。
+    unpaid_orders: bossReceivableReminders(db, now),
   };
 }
 export type BossToday = ReturnType<typeof bossToday>;

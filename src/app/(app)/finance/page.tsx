@@ -11,6 +11,7 @@ import { cn, toThaiTime, toThaiDate, bangkokDateStr, fileUrl } from "@/lib/utils
 import { ShopFeeEntryDialog, ShopFeeReviewDialog, ShopFeeDeleteDialog, ShopFeeDetails, type ShopFeeRecord } from "@/components/finance-shop-fees";
 import { canDeleteShopFee, canEditShopFee } from "@/lib/shop-fees";
 import { exportToExcel, type ExportColumn } from "@/lib/export";
+import { FinanceReceivables } from "@/components/finance-receivables";
 
 const typeLabels: Record<string, string> = { income: "收入", expense: "支出", refund: "退款" };
 // 支出新建默认是 pending、可以改成已取消：原来这两个没有中文，页面上直接露出英文（2026-10-16，跟订单详情的叫法一样）
@@ -353,6 +354,9 @@ export default function FinancePage() {
         <h1 className="font-display text-2xl font-light tracking-tight text-[var(--foreground)]">费用管理</h1>
         <p className="mt-1 text-sm text-[var(--muted-foreground)]">所有订单的收入与支出明细</p>
       </div>
+
+      {/* 待核对收款：上线前就办完、没收齐的老订单（第41轮） */}
+      <FinanceReceivables isAdmin={isAdmin} />
 
       {/* 按业务线分组 */}
       <div>
